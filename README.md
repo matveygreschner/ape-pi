@@ -1,6 +1,26 @@
-# Ape-PI
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" width="128" alt="Ape-PI logo: a Neanderthal face">
+  </picture>
+</p>
+
+<h1 align="center">Ape-PI</h1>
+
+<p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
+
+<p align="center">
+  <img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-1d1d1f">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1d1f">
+  <img alt="17 AIs" src="https://img.shields.io/badge/AIs-17-1d1d1f">
+  <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
+</p>
 
 People already paste a rough prompt into another AI, ask it for a better one, and copy the result into Claude. Ape-PI does that inside Claude Code in one step, and you approve the rewrite before Claude sees it.
+
+| 1. Type | 2. Another AI rewrites it | 3. You approve |
+| :-- | :-- | :-- |
+| A rough prompt, in the chat box as usual. | ChatGPT, Gemini, Codex, Claude, an open model on your own computer, or 12 other services. | **Send to Claude**, **Edit**, **Send my original** or **Discard**. |
 
 ## Install
 
