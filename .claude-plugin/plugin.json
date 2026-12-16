@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -64,5 +64,7 @@
       "description": "Optional. Kept in the system keychain. Sent only to the custom address."
     }
   },
-  "license": "SEE LICENSE IN LICENSE"
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://github.com/matveygreschner/ape-pi",
+  "repository": "https://github.com/matveygreschner/ape-pi"
 }

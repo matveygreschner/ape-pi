@@ -8,6 +8,8 @@ export type Draft = {
   error?: string
   /** How long the other AI took. */
   ms?: number
+  /** What Claude was shown besides the prompt: the chat, and the projects by name. */
+  saw?: string
 }
 
 /** What is connected. Keys themselves are never kept in session state. */
@@ -21,6 +23,10 @@ export type Setup = {
   link: string
   /** Why the last try to connect failed. */
   problem: string; isNaming: boolean; models: readonly string[]
+  /** The chat is long enough that an AI which cannot see it misses something. */
+  isDeep?: boolean
+  /** The person hid the notice that says so, for this session. */
+  isTipHidden?: boolean
 }
 
 /** How much room the row takes. Kept in $.store, so the next session starts the same way. */
