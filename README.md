@@ -10,9 +10,9 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.2" src="https://img.shields.io/badge/version-0.6.2-1d1d1f">
+  <img alt="Version 0.6.3" src="https://img.shields.io/badge/version-0.6.3-1d1d1f">
   <img alt="Proprietary license" src="https://img.shields.io/badge/license-proprietary-1d1d1f">
-  <img alt="21 AIs" src="https://img.shields.io/badge/AIs-21-1d1d1f">
+  <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
 </p>
 
@@ -20,7 +20,7 @@ People already paste a rough prompt into another AI, ask it for a better one, an
 
 | 1. Type | 2. Another AI rewrites it | 3. You approve |
 | :-- | :-- | :-- |
-| A rough prompt, in the chat box as usual. | ChatGPT, Gemini, Codex, Claude, an open model on your own computer, 15 other services, or one of your own. | **Send to Claude**, **Edit**, **Send my original** or **Discard**. |
+| A rough prompt, in the chat box as usual. | ChatGPT, Gemini, Codex, Claude, an open model on your own computer, 14 other services, or one of your own. | **Send to Claude**, **Edit**, **Send my original** or **Discard**. |
 
 ## Install
 
@@ -53,7 +53,7 @@ Pick one in the row's dropdown. If it is not connected, the row shows a **Connec
 | Codex | A ChatGPT plan and OpenAI's Codex tool | Uses your ChatGPT plan with no API key. If Codex is signed out, Connect opens the ChatGPT sign-in. On a Mac with the ChatGPT app, Codex is found by itself. |
 | ChatGPT | An OpenAI API key with prepaid credit | Opens the key page. The API is billed apart from a ChatGPT subscription; to use the subscription, pick Codex. |
 | Grok, Mistral, DeepSeek, Kimi, Cohere | An API key from that company | Opens its key page. Paste the key. Cohere's trial key is free for 1,000 calls a month. |
-| Groq, SambaNova, Z.ai, Vaaya, Cerebras, Together, Fireworks, Hugging Face | An API key from that service | These run open models (GPT-OSS, Qwen, DeepSeek, GLM and more). Opens the key page. Free with no card as of December 2026: Groq (daily limits), SambaNova (20 calls a day), Vaaya (it asks for a GitHub account at least 90 days old) and Z.ai's GLM-4.7-Flash (its newer Flash models are paid). Cerebras gives a one-time trial credit and asks for a card, Together asks you to buy credit first, and Hugging Face gives free accounts no credit for this. |
+| Groq, SambaNova, Z.ai, Cerebras, Together, Fireworks, Hugging Face | An API key from that service | These run open models (GPT-OSS, Qwen, DeepSeek, GLM and more). Opens the key page. Free with no card as of December 2026: Groq (daily limits), SambaNova (20 calls a day) and Z.ai's GLM-4.7-Flash (its newer Flash models are paid). Cerebras gives a one-time trial credit and asks for a card, Together asks you to buy credit first, and Hugging Face gives free accounts no credit for this. |
 | Ollama, LM Studio | The app on your computer, with a model downloaded | Open models on your own computer: no key, and the prompt stays on your computer unless the model you run is one of the app's cloud models. Uses the first installed model unless you pick another. |
 | Custom | Any other service that speaks the OpenAI chat format | Set its address in the plugin's settings. It must start with `https`, unless it is on your own computer. |
 
@@ -94,7 +94,7 @@ Short prompts (under 5 words by default; in Chinese and Japanese, two characters
 
 ## What leaves your machine
 
-Your prompt text goes to the AI you picked, and nowhere else: no files and no conversation history to any AI but Claude. Anything you type in a prompt, secrets included, is read by that service. With Claude picked, Claude also rereads the newest part of this chat and older parts that match your prompt, its words only (no tool output, about 30,000 characters at most), and the project files named above: no other file is opened, only listed by name. With "Send without asking" on, the project is left out, because a project's files can be a stranger's and nobody would read the rewrite first; the chat is still reread. A rewrite that waits for you then says so: **Claude used: this chat, no project, as Send without asking is on**. With Claude or Off selected, nothing goes to anyone new. Codex runs outside your project folder, in its read-only sandbox, with its shell and web search tools off.
+Your prompt text goes to the AI you picked, and nowhere else: no files and no conversation history to any AI but Claude. Anything you type in a prompt, secrets included, is read by that service. With Claude picked, Claude also rereads the newest part of this chat and older parts that match your prompt, its words only (no tool output, about 30,000 characters at most), and the project files named above: no other file is opened, only listed by name. With "Send without asking" on, the project is left out, because a project's files can be a stranger's and nobody would read the rewrite first; the chat is still reread, by the Claude this session already runs on and by no other AI. A rewrite that waits for you then says so: **Claude used: this chat, no project, as Send without asking is on**. With Claude or Off selected, nothing goes to anyone new. Codex runs outside your project folder, in its read-only sandbox, with its shell and web search tools off.
 
 What comes back is treated as untrusted text. Characters you cannot see, which could hide instructions from you, are taken out. A rewrite that starts like a command (`/`, `!`, `#`), or is far longer than a rewrite needs, is refused. You see the rewrite before it is sent, unless you turn on "Send without asking". Even then a rewrite waits for you when your prompt was read as an open idea, when it is much longer than what you typed, when it has a **Check before sending** or **Mended after a check** line, or when you asked for it with **Push further**. That setting never applies to Custom, Ollama, LM Studio or Kilo, whose answers always wait for you.
 

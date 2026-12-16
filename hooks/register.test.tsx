@@ -735,7 +735,7 @@ test('switching AI mid-rewrite cancels that rewrite, and its late answer is not 
 })
 
 test('INVARIANT: for every AI, any stored state, the row is a valid tree: a Select has 1 to 64 options and holds its value', { options: { customUrl: 'http://localhost:1/v1/chat/completions' } }, async ($, on) => {
-  const ids = ['off', 'claude', 'codex', 'openrouter', 'gemini', 'chatgpt', 'grok', 'mistral', 'deepseek', 'groq', 'cerebras', 'together', 'fireworks', 'huggingface', 'kimi', 'cohere', 'sambanova', 'zai', 'vaaya', 'kilo', 'ollama', 'lmstudio', 'custom']
+  const ids = ['off', 'claude', 'codex', 'openrouter', 'gemini', 'chatgpt', 'grok', 'mistral', 'deepseek', 'groq', 'cerebras', 'together', 'fireworks', 'huggingface', 'kimi', 'cohere', 'sambanova', 'zai', 'kilo', 'ollama', 'lmstudio', 'custom']
   const many = Array.from({ length: 80 }, (_, i) => ({ id: i % 7 === 0 ? `models/m${i - 1}` : `m${i}`, created: i }))
   const bad = Array.from({ length: 5 }, () => ({ id: 'dup' }))
   const r = rig(on, {})
@@ -2800,7 +2800,7 @@ test('in a project, a link named .git is not asked through git, which would answ
 // Where each service's key goes. The addresses are written out here a second time on purpose: a change to one in the plugin has to be made twice.
 const HOSTS: Record<string, string> = {
   gemini: 'generativelanguage.googleapis.com', chatgpt: 'api.openai.com', grok: 'api.x.ai', mistral: 'api.mistral.ai', deepseek: 'api.deepseek.com', groq: 'api.groq.com', cerebras: 'api.cerebras.ai',
-  together: 'api.together.ai', fireworks: 'api.fireworks.ai', huggingface: 'router.huggingface.co', kimi: 'api.moonshot.ai', cohere: 'api.cohere.ai', sambanova: 'api.sambanova.ai', zai: 'api.z.ai', vaaya: 'vaaya.ai',
+  together: 'api.together.ai', fireworks: 'api.fireworks.ai', huggingface: 'router.huggingface.co', kimi: 'api.moonshot.ai', cohere: 'api.cohere.ai', sambanova: 'api.sambanova.ai', zai: 'api.z.ai',
 }
 for (const [id, host] of Object.entries(HOSTS))
   test(`${id}: the prompt, the mend and the key go to ${host} and nowhere else, no other service's key goes along, and each request is told not to follow a redirect`, { options: {} }, async ($, on) => {
@@ -2854,4 +2854,84 @@ test('every service that takes a pasted key has its address checked above', { op
   await ui.unmount()
   const others = ['off', 'claude', 'codex', 'openrouter', 'kilo', 'ollama', 'lmstudio']
   expect(listed.map(o => o.value).filter(value => !others.includes(value)).sort()).toEqual(Object.keys(HOSTS).sort())
+})
+
+// Vaaya was offered in 0.6.1 and 0.6.2 and taken out in 0.6.3: its own site does not say who runs its free models.
+test('a saved choice of a service that is no longer offered turns rewriting off: the prompt goes as typed, and the key saved for it is sent nowhere', { options: {} }, async ($, on) => {
+  engine(on, 'vaaya', { vaaya: 'KEY-vaaya' })
+  const calls: string[] = []
+  on('http.fetch', (_, e) => (calls.push(e.url), reply('x')))
+  on('model.complete', () => (calls.push('claude'), { value: { isAnswered: true, text: 'x', usage: {} } }) as never)
+  await $.session.start(START)
+  expect((await $.prompt.submit(typed(ROUGH))).text).toBe(ROUGH)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const select = await ui.find({ type: 'Select' })
+  await ui.unmount()
+  expect(select?.props.value).toBe('off')
+  expect((select?.props.options as { value: string }[]).map(o => o.value)).not.toContain('vaaya')
+  await settle()
+  expect(calls).toEqual([])
+})
+
+// 0.6.3. Judges of prompts the instructions were never tuned on found a pick's own "skip the others for now" gone from the rewrite:
+// the rewriter had written it as "Leave the other items on the list alone for now", the check called that a limit nobody typed, and the mend took it out.
+test('a typed "skip the others" or "except" is the person\'s own limit: said as "leave the others alone" it gets no check line and no mend, and a limit nobody typed is still named', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const { mending } = answers(on, [
+    'Kind: follow-up\nGoal: g\n\nWork on the export name item from your list. Leave the other items on the list alone for now.',
+    'Kind: follow-up\nGoal: g\n\nDo every item from the list. Leave the footer one untouched.',
+    'Kind: follow-up\nGoal: g\n\nDo the first two. Leave the third one alone.',
+    'Kind: follow-up\nGoal: g\n\nDo the header. Leave the footer alone until I say.',
+    'Kind: task\nGoal: g\n\nFix the login page. Leave the other pages alone.',
+  ])
+  await $.session.start(START)
+  const check = async (rough: string) => {
+    await $.prompt.submit(typed(rough))
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const line = await texts(ui, /Check before sending/)
+    await ui.press({ key: 'discard' })
+    await ui.unmount()
+
+    return line
+  }
+  expect(await check('next the export name one. skip the others for now')).toBeUndefined()
+  expect(await check('do all of them except the footer one')).toBeUndefined()
+  expect(await check('the first two please, ignore the third')).toBeUndefined()
+  expect(await check('do the header now and hold off on the footer')).toBeUndefined()
+  expect(mending.length).toBe(0)
+  expect(await check(ROUGH)).toBe('Check before sending. A limit you did not type: "Leave the other pages alone."')
+  expect(mending.length).toBe(1)
+})
+
+test('the instructions for a pick, a question and a group say what the held-out comparison kept', { options: {} }, async ($, on) => {
+  rig(on, {})
+  on('session.messages', () => ({ value: [row('user', 'review the planner'), row('assistant', '1. The total is wrong.\n2. The export loses the name.')] }) as never)
+  const sent = asked(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed('now do number 2 from that list'))
+  for (const said of [
+    // A pick: the items in full, what should be true for each, and what the person said to leave, once and in their words.
+    'it is the same request, with what it points back at written out',
+    'Write that out in full',
+    "keep what it says to leave, once and in the person's words",
+    'no work beyond what it points at',
+    'say for each item what should be true once it is done, in the terms the chat gave and without choosing the fix',
+    'the example and the values the chat gives for it',
+    'they matter more than anything you add about method',
+    // A question: asking for the answer is enough, as wide as it was asked, and with no number of options set.
+    'it asks for an answer, a review, an opinion or advice, with nothing to change',
+    'Asking how something could or should be done ("how could we", "what should") is a question and not an open idea',
+    'Do not turn that into a limit ("make no edits", "change nothing"): asking for the answer is enough',
+    'do not narrow it to one platform, user or case they did not name',
+    'what it changes for the people already using the thing',
+    'what is left for the person to decide',
+    'Set no number of options',
+    // A group named with one example is the whole group.
+    'that thing is an example and the request is the whole group',
+    'the one they named first, and not that one alone',
+    'The group is what was asked, so writing all of it out is not other work',
+    'Only a word that singles one item out ("just the cancel one", "only number 3") makes the request that item alone',
+    'build on what the chat has established instead of asking Claude to work it out again',
+  ])
+    expect(sent.system).toContain(said)
 })
