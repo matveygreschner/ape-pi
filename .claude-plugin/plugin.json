@@ -1,13 +1,13 @@
 {
   "name": "ape-pi",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
     "style": {
       "type": "string",
       "title": "Rewrite style",
-      "description": "sharpen: adds a goal, a done check and scope limits. tidy: fixes wording only. ask: makes Claude ask you questions first.",
+      "description": "sharpen: works out your goal, gives a task its working method and carries an open idea further. tidy: fixes wording only. ask: makes Claude ask you questions first.",
       "options": [
         "sharpen",
         "tidy",
@@ -24,7 +24,7 @@
     "autoSend": {
       "type": "boolean",
       "title": "Send without asking",
-      "description": "Send the improved prompt to Claude straight away, with no approve step. With Claude as the rewriter, it then rereads this chat but not the project's files.",
+      "description": "Send the improved prompt to Claude straight away, with no approve step. With Claude as the rewriter, it then rereads this chat but not the project's files. A rewrite still waits for you when your prompt was read as an open idea, when it is much longer than what you typed, when it has a Check before sending line, after Push further, and always from Custom, Ollama, LM Studio or Kilo.",
       "default": false
     },
     "openaiModel": {
@@ -42,7 +42,7 @@
     "openrouterModel": {
       "type": "string",
       "title": "OpenRouter model",
-      "description": "The OpenRouter model that rewrites your prompt. openrouter/auto lets OpenRouter choose.",
+      "description": "The OpenRouter model that rewrites your prompt. openrouter/auto lets OpenRouter choose. openrouter/free uses free models only.",
       "default": "openrouter/auto"
     },
     "customUrl": {

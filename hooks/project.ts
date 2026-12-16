@@ -9,16 +9,21 @@ const MARKS = ['.git', 'package.json', 'pyproject.toml', 'requirements.txt', 'Ca
 // The only files that are opened, and how much of each is kept. Every other file is a name in a list.
 const DOCS: readonly (readonly [string, number])[] = [['CLAUDE.md', 6000], ['AGENTS.md', 4000], ['README.md', 3000], ['package.json', 1500], ['pyproject.toml', 1500], ['Cargo.toml', 1000], ['go.mod', 500], ['Makefile', 1000]]
 // What a rewrite most often gets wrong when it is missing: said out loud, so it is not made up.
-const EXPECTED: readonly (readonly [string, RegExp])[] = [['CLAUDE.md or AGENTS.md', /^(CLAUDE|AGENTS)\.md$/], ['README.md', /^README\.md$/i], ['package file', /^(package\.json|pyproject\.toml|requirements\.txt|Cargo\.toml|go\.mod|Gemfile|pom\.xml|composer\.json|Makefile)$/i]]
+// A build file of a kind that is not read (Package.swift, build.gradle) still counts as one being there.
+const EXPECTED: readonly (readonly [string, RegExp])[] = [
+  ['CLAUDE.md or AGENTS.md', /^(CLAUDE|AGENTS)\.md$/],
+  ['README.md', /^README\.md$/i],
+  ['package file', /^(package\.json|pyproject\.toml|requirements\.txt|Cargo\.toml|go\.mod|Gemfile|pom\.xml|composer\.json|Makefile|Package\.swift|(build|settings)\.gradle(\.kts)?|CMakeLists\.txt|mix\.exs|deno\.jsonc?|pubspec\.yaml|setup\.(py|cfg)|Pipfile|build\.sbt|justfile|BUILD(\.bazel)?|flake\.nix|.+\.(csproj|sln|cabal|gemspec))$/i],
+]
 // Not listed: hidden and generated folders, and a name with a line break in it, which would read as lines of its own.
 const SKIPPED = /^(\..*|node_modules|dist|build|out|target|vendor|venv|__pycache__)$|[\u0000-\u001f\u007f]/
-// Folders that are the system's or Claude Code's own, never the project.
-const NOT_A_PROJECT = /^\/(private\/)?(tmp|var)\/|^\/(usr|bin|sbin|etc|opt|dev|System|Library|Applications)\/|\/(\.claude|node_modules|\.git)(\/|$)/i
+// Folders that are the system's or Claude Code's own, or where other people's packages are kept, never the project. A worktree under .claude/worktrees is one.
+const NOT_A_PROJECT = /^\/(private\/)?(tmp|var)\/|^\/(usr|bin|sbin|etc|opt|dev|System|Library|Applications)\/|\/(\.claude(?!\/worktrees\/[^/]+)|node_modules|\.git|site-packages|\.cargo|\.rustup|\.npm|\.m2|\.gem|go\/pkg\/mod|\.vscode\/extensions|\.bun|\.deno|\.cache|\.pnpm-store|\.yarn|\.nvm|\.pyenv|\.rbenv|\.gradle|\.nuget|Library\/Caches)(\/|$)/i
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… (cut)` : text)
 const base = (dir: string) => dir.split(/[\\/]/).filter(Boolean).at(-1) ?? dir
-// The home folder, what is above it, and the folders a person keeps their own files in are never a project: a stray package.json in Downloads does not make one. A Mac finds /users/me too.
-const TOO_HIGH = /^\/(Users|home)$|^\/((Users|home)\/[^/]+|root)(\/(Desktop|Documents|Downloads|Library|Pictures|Movies|Music|Public|Applications))?$/i
+// The home folder, what is above it, and the folders a person keeps their own files in are never a project: a stray package.json in Downloads or at the top of a cloud drive does not make one. A Mac finds /users/me too.
+const TOO_HIGH = /^\/(Users|home|My Drive|Shared drives)$|^\/((Users|home)\/[^/]+|root)(\/(Desktop|Documents|Downloads|Library|Pictures|Movies|Music|Public|Applications|Dropbox[^/]*|OneDrive[^/]*(\/(Desktop|Documents|Pictures))?|Google Drive(\/(My Drive|Shared drives))?|iCloud Drive[^/]*|Library\/Mobile Documents(\/[^/]+)?|Library\/CloudStorage(\/[^/]+(\/(My Drive|Shared drives|Desktop|Documents|Pictures))?)?))?$/i
 // A link is not a path, though it may hold one.
 const URL = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
 // A path, absolute or under ~. In quotes it may hold spaces.
@@ -34,7 +39,7 @@ const whole = (paths: readonly string[], home: string) =>
     .map(path => path.replace(/^~/, home).split('/'))
     .filter(parts => parts[0] === '' && !parts.includes('.') && !parts.includes('..'))
     .map(parts => `/${parts.filter(Boolean).join('/')}`.replace(/[./]+$/, ''))
-    .filter(path => path.length > 1 && !NOT_A_PROJECT.test(path))
+    .filter(path => path.length > 1 && !NOT_A_PROJECT.test(flatten(path)))
 // Every text in a tool call's input, with the name of the field it is in.
 const leaves = (value: unknown, key = ''): (readonly [string, string])[] =>
   typeof value === 'string' ? [[key, value]] : value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => leaves(v, Array.isArray(value) ? key : k)) : []
@@ -77,13 +82,29 @@ function list($: EngineInterface, dir: string) {
 }
 
 /** The nearest folder at or above `path` that is a project, never the home folder or anything above it. */
+// On Windows a path is C:\Users\name\project, which Linux on the same computer sees as /mnt/c/Users/name/project. On a Mac, /Volumes/Macintosh HD/Users is /Users again.
+// Where /home is a link to /var/home, a home folder is /var/home/name.
+function flatten(dir: string) {
+  return dir
+    .replace(/^[A-Za-z]:/, '')
+    .replace(/\\/g, '/')
+    .replace(/^\/Volumes\/[^/]+(?=\/(Users|home)(\/|$))/i, '')
+    .replace(/^\/mnt\/[a-z](?=\/Users(\/|$))/i, '')
+    .replace(/^\/var(?=\/home(\/|$))/, '')
+}
+// Claude Code's own folder holds a CLAUDE.md, and every chat ever had: a session inside it does not make it a project.
+const isOff = (flat: string) => flat.length < 2 || !flat.startsWith('/') || TOO_HIGH.test(flat) || /\/\.claude$/i.test(flat)
 async function projectOf($: EngineInterface, path: string) {
   for (let dir = path; ; dir = dir.slice(0, dir.startsWith('/') ? dir.lastIndexOf('/') : Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))) {
-    // On Windows a path is C:\Users\name\project.
-    const flat = dir.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/')
-    if (flat.length < 2 || !flat.startsWith('/') || TOO_HIGH.test(flat)) return ''
+    if (isOff(flatten(dir))) return ''
     // A folder that only has a mark's name is no mark, but .git is a folder.
-    if ((await list($, dir)).some(e => MARKS.includes(e.name) && (e.name === '.git' || e.kind !== 'dir'))) return dir
+    if ((await list($, dir)).some(e => MARKS.includes(e.name) && (e.name === '.git' || e.kind !== 'dir'))) {
+      // A link is judged by where it lands: one that leads to the home folder, to Claude Code's own or to a folder of packages is no project either.
+      // Nor is a folder whose place cannot be told. A session started inside one of those places is the person's own choice, and stays.
+      const real = flatten((await $.fs.stat(dir, { resolve: true }).then(s => s.realPath, () => undefined)) ?? '')
+
+      return isOff(real) || (!NOT_A_PROJECT.test(flatten(dir)) && NOT_A_PROJECT.test(real)) ? '' : dir
+    }
   }
 }
 
@@ -190,16 +211,23 @@ export async function projectBrief($: EngineInterface, rows: readonly SessionMes
   // A project is named by a path, or by the name of one this chat works in or one under the session's folder.
   const top = await list($, root)
   const inside = top.filter(e => e.kind === 'dir' && !SKIPPED.test(e.name)).map(e => `${root}/${e.name}`)
-  const known = new Map([own, ...inside, ...worked].filter(Boolean).map(dir => [base(dir).toLowerCase(), dir] as const))
+  // Two projects can share a name: the session's own, then one under its folder, comes before a copy the chat once looked into.
+  const known = new Map<string, string[]>()
+  for (const dir of [own, ...inside, ...worked].filter(Boolean)) known.set(base(dir).toLowerCase(), [...(known.get(base(dir).toLowerCase()) ?? []), dir])
   // A path is not words: it is cut out, and the words on either side of the cut do not join up into a name.
   const bare = text.replace(QUOTED, '\0').replace(PATH, '\0')
   // A path with no slash in front is read from the session's folder, when it starts with something that is there.
   const local = (bare.match(RELATIVE) ?? []).filter(path => top.some(e => e.name === path.split('/')[0])).map(path => `${root}/${path}`)
   const said = bare.replace(RELATIVE, '\0').split('\0').flatMap(part => [...tokens(part), ''])
-  // A folder is a project only with a mark of its own: "private" and "strategy" are also just words.
-  const real = await Promise.all([...known].filter(([name]) => mentioned(said, [name]).length > 0).map(async ([name, dir]) => ((await projectOf($, dir)) === dir ? name : '')))
+  // A folder is a project only with a mark of its own: "private" and "strategy" are also just words. The first folder of that name that is one gets the name.
+  const real = new Map<string, string>()
+  for (const [name, dirs] of [...known].filter(([name]) => mentioned(said, [name]).length > 0)) {
+    for (const dir of dirs) {
+      if (!real.has(name) && (await projectOf($, dir)) === dir) real.set(name, dir)
+    }
+  }
   const byPath = await Promise.all(whole([...pathsIn(text), ...local], home).map(path => projectOf($, path)))
-  const named = [...new Set([...byPath, ...mentioned(said, real.filter(Boolean)).map(name => known.get(name) ?? '')])].filter(Boolean)
+  const named = [...new Set([...byPath, ...mentioned(said, [...real.keys()]).map(name => real.get(name) ?? '')])].filter(Boolean)
   // With no project named: where the work is, then the session's own project, then a second one with real work in it.
   // One tool call is a glance, not work: such a project leads only when there is nothing else.
   const steady = worked.filter(dir => (uses.get(dir)?.calls ?? 0) >= 2)

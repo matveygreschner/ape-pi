@@ -40,14 +40,24 @@ const COMMAND = /^<(command-name|command-message|command-args)>/
 // After a compaction, one row holds Claude Code's summary of all that came before. Its role is 'user', but the words are not the person's.
 const SUMMARY = /^This session is being continued from a previous conversation/
 // The chat and the project are sent between tags. No text inside may open or close one, however the tag is spelled or nested.
-const TAG = /<\s*\/?\s*(project|chat)\b[^>]*>/gi
+// A tag that closes within a line goes whole. One that does not loses its "<", which is enough: the next message's ">" would close it.
+const TAG = /<(?:\s*\/)?\s*(?:(?:project|chat)\b[^<>\n]{0,60}>|(?=(?:project|chat)\b))/gi
 export const untag = (text: string) => {
-  // Half an emoji inside a tag would hide it here, and is dropped before the text is sent.
-  let out = text.replace(/\p{Cs}/gu, '')
-  for (let last = ''; last !== out; ) [last, out] = [out, out.replace(TAG, '')]
+  // Half an emoji or a character nobody can see inside a tag would hide it here, and is dropped before the text is sent.
+  // The emoji mark stays only where it follows an emoji. A tag is made of plain letters, so a character nobody sees can hide one only next to a plain letter:
+  // between two letters of another script it is part of honest text (the joiner in a Persian word, or in an emoji made of two), and stays.
+  let out = text
+    .replace(/\p{Cs}|(?<!\p{Extended_Pictographic})\ufe0f/gu, '')
+    .replace(/(?<![^\x00-\x7f])(?:(?!\ufe0f)\p{Default_Ignorable_Code_Point})+|(?:(?!\ufe0f)\p{Default_Ignorable_Code_Point})+(?![^\x00-\x7f])/gu, '')
+  // A tag inside a tag is taken out pass by pass. Nested deeper than anyone writes one, every "<" goes, so a long text cannot hold up the rewrite.
+  for (let pass = 0, last = ''; last !== out; pass++) [last, out] = [out, pass < 8 ? out.replace(TAG, '') : out.replaceAll('<', '')]
 
   return out
 }
+// Each message is sent after a label. A line inside one that starts with a label would read as the next turn, so its colon goes.
+// This is done to the text as it is sent, after any cut: a cut makes new line starts.
+const TURN = /^([ \t>*_#-]*(?:Person|Claude|Summary of the earlier chat))[ \t]*:/gm
+const unturn = (text: string) => text.replace(TURN, '$1 -')
 const clean = (text: string) => {
   const words = untag(text.replace(NOTES, '')).trim()
   if (OUTPUT.test(words)) return ''
@@ -57,12 +67,13 @@ const clean = (text: string) => {
 // Both ends are kept: a long answer often closes with what is still open.
 const middleCut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max / 2)}\n… (${text.length - max} characters left out) …\n${text.slice(-max / 2)}` : text)
 // What is scored is what is sent: pieces of at most PART_CHARS, cut at an empty line, then between lines, then inside a line that is longer. A heading stays with what it heads.
+// The pieces of one paragraph stay together in a list of their own.
 const LONG_LINE = new RegExp(`.{1,${PART_CHARS}}`, 'gs')
 const pieces = (text: string) =>
   text
     .replace(/^(#{1,6} .*|.{1,80}:)\n\s*\n/gm, '$1\n')
     .split(/\n\s*\n/)
-    .flatMap(part => {
+    .map(part => {
       const out = ['']
       for (const line of part.split('\n').flatMap(l => l.match(LONG_LINE) ?? [''])) {
         if (out.at(-1) && `${out.at(-1)}\n${line}`.length > PART_CHARS) out.push('')
@@ -72,14 +83,24 @@ const pieces = (text: string) =>
       return out
     })
 // "number 4" in a prompt means the line that starts with 4 in a list. A line that starts with "4.2 seconds" is not one.
-const listed = (text: string) => [...text.matchAll(/^[\s>*_#-]*(\d{1,3})[.):](?!\d)/gm)].map(m => `#${m[1]}`)
+// One word may stand before the number ("Option 2:", "Approach 2 — rewrite it"), and a table row may start with it ("| 4 | the cancel button |").
+const listed = (text: string) => [...text.matchAll(/^[ \t>*_#(|-]*(?:[A-Za-z]+[ \t]+)?(\d{1,3})(?:[.):](?!\d)|\**[ \t]+[—–-][ \t]|[ \t]*\|)/gm)].map(m => `#${m[1]}`)
 // A number after "number", "item" or "#" is a list item, and then "in 2 days" is not. With no such word, every number may be one.
-const NAMED = /(?:\b(?:numbers?|nos?\.?|items?|points?|steps?|issues?)\s*|#)(\d{1,3}\b(?:\s*(?:,|and|or|&)\s*\d{1,3}\b)*)/gi
+const NAMED = /(?:\b(?:numbers?|nos?\.?|items?|options?|points?|steps?|issues?)\s*|#)(\d{1,3}\b(?:\s*(?:,\s*(?:(?:and|or|&)\s*)?|(?:and|or|&|-|–|—|to|through)\s*)#?\d{1,3}\b)*)/gi
+// "2-5" and "2 to 5" are every number from 2 to 5.
+const RANGE = /(\d+)\s*(?:-|–|—|to|through)\s*#?(\d+)/g
+const span = (a: number, b: number) => (b > a && b - a <= 50 ? Array.from({ length: b - a + 1 }, (_, i) => a + i).join(',') : `${a},${b}`)
 const asked = (text: string) => {
-  const named = [...text.matchAll(NAMED)].flatMap(m => m[1]?.match(/\d+/g) ?? [])
+  const named = [...text.matchAll(NAMED)].flatMap(m => (m[1] ?? '').replace(RANGE, (_, a, b) => span(Number(a), Number(b))).match(/\d+/g) ?? [])
 
   return (named.length > 0 ? named : (text.match(/\b\d{1,3}\b/g) ?? [])).map(n => `#${n}`)
 }
+/** Whether a prompt picks items out of the conversation ("number 4 and 6", "option 2", "from that list"). Such a prompt stays as small as it is. */
+// "issue #42", "step 3 of the installer", "#333" and "the number 1 priority" are a task's own words, and "nothing else breaks" is a check.
+// "My number 1 priority" and "the number 1 bug" rank a thing and pick nothing, "no 2 users" is not "no. 2", and "the numbers 1 to 100" are values.
+const RANKED = /\bnumber 1\s+(?!(?:and|or|from|then|first|please|too|only|to|through|in|on|of)\b)[a-z]/gi
+export const pointsBack = (text: string) =>
+  /\b(?:numbers?|nos?\.|items?|options?)\s*#?\d{1,3}\b(?!\s*(?:%|percent|(?:to|through|-|–|—)\s*\d{3}))|\bthat list\b|\bfrom (the|this) list\b|\bthe list above\b/i.test(text.replace(RANKED, ''))
 // Words of almost any prompt. They do not say what it is about, and would bring back older parts at random.
 const COMMON = new Set('about above again also before could earlier from have here into item items just later leave like list make more number numbers only other please point points rest said same should some still stuff that them then there these they thing things this those what when will with would your'.split(' '))
 
@@ -99,11 +120,19 @@ export const chatFor = (rows: readonly SessionMessage[], text: string) => {
   let room = CHAT_CHARS
   let isFull = false
   const newest = [...said].reverse()
-  // "That list" is the newest list: a number counts only in the newest message that lists every number asked for, or failing that any of them.
+  // "That list" is the list with the most of the numbers asked for, and the newest of those: a number that is no item ("under 50 lines") does not hand the pick to another list.
   // The summary is a numbered list itself, and an older plan is another list.
-  const refs = asked(text)
-  const has = (m: (typeof said)[number]) => (m.isSummary ? [] : refs.filter(n => listed(m.words).includes(n)))
-  const list = (refs.length > 0 && newest.find(m => has(m).length === refs.length)) || newest.find(m => has(m).length > 0)
+  // A pasted table is full of numbers: each is looked for once, and each message's list is read once.
+  const refs = [...new Set(asked(text))]
+  const has = new Map(
+    newest.map(m => {
+      const all = new Set(m.isSummary ? [] : listed(m.words))
+
+      return [m, refs.filter(n => all.has(n)).length]
+    }),
+  )
+  const most = Math.max(0, ...has.values())
+  const list = most > 0 ? newest.find(m => has.get(m) === most) : undefined
   for (const m of newest) {
     const size = Math.min(m.words.length, MESSAGE_CHARS)
     // The label, the gap between two messages and the note of a cut take room too.
@@ -123,20 +152,31 @@ export const chatFor = (rows: readonly SessionMessage[], text: string) => {
     room -= more
     if (m.size < m.words.length) hidden.push({ ...m, words: m.words.slice(m.size / 2, -m.size / 2) })
   }
-  const parts = hidden.flatMap(m => pieces(m.words).map(part => ({ line: `${m.by}: ${part}`, topics: new Set([...topicsOf(part), ...(m.isList ? listed(part) : [])]) })))
+  const parts = hidden.flatMap((m, at) => pieces(m.words).flatMap((cut, i) => cut.map(part => ({ line: `${m.by}: ${unturn(part)}`, topics: new Set([...topicsOf(part), ...(m.isList ? listed(part) : [])]), of: `${at}.${i}` }))))
   // A word found in few parts says more than one found everywhere.
   const weights = [...[...topicsOf(text)].filter(topic => !COMMON.has(topic)), ...refs].map(topic => ({ topic, weight: 1 / Math.max(1, parts.filter(p => p.topics.has(topic)).length) }))
   const matches: string[] = []
   let size = 0
-  for (const { line } of parts
-    .map(p => ({ ...p, score: weights.reduce((sum, w) => sum + (p.topics.has(w.topic) ? w.weight : 0), 0) }))
+  const scored = parts.map(p => ({ ...p, score: weights.reduce((sum, w) => sum + (p.topics.has(w.topic) ? w.weight : 0), 0) }))
+  // A long list is cut into pieces. When one of them matches, the others come with it: half a list would be passed on as the whole of it.
+  // So a paragraph that fits goes in whole or not at all, and its room is taken at its first piece.
+  const costs = new Map<string, number>()
+  for (const p of scored) costs.set(p.of, (costs.get(p.of) ?? 0) + p.line.length + 2)
+  const whole = new Map<string, number>()
+  for (const p of scored) if ((costs.get(p.of) ?? 0) <= MATCH_CHARS) whole.set(p.of, Math.max(whole.get(p.of) ?? 0, p.score))
+  const isIn = new Map<string, boolean>()
+  for (const p of scored
+    .map(p => ({ ...p, score: whole.get(p.of) ?? p.score }))
     .filter(p => p.score > 0)
     .sort((a, b) => b.score - a.score)) {
-    if (size + line.length + 2 > MATCH_CHARS) continue
-    size += line.length + 2
-    matches.push(line)
+    const cost = whole.has(p.of) ? (costs.get(p.of) ?? 0) : p.line.length + 2
+    if (!isIn.has(p.of) || !whole.has(p.of)) {
+      isIn.set(p.of, size + cost <= MATCH_CHARS)
+      if (isIn.get(p.of)) size += cost
+    }
+    if (isIn.get(p.of)) matches.push(p.line)
   }
-  const latest = shown.map(m => `${m.by}: ${middleCut(m.words, m.size)}`)
+  const latest = shown.map(m => `${m.by}: ${unturn(middleCut(m.words, m.size))}`)
 
   return [
     matches.length > 0 && `Parts of the chat that match the rough prompt, best match first:\n\n${matches.join('\n\n')}`,

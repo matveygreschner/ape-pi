@@ -10,6 +10,13 @@ export type Draft = {
   ms?: number
   /** What Claude was shown besides the prompt: the chat, and the projects by name. */
   saw?: string
+  /** How the rewriter read the prompt: follow-up, task, open or question, and what the person is after. */
+  kind?: string
+  goal?: string
+  /** What the rewrite names that nobody showed it, left out, or forbids unasked: read before sending. */
+  doubt?: string
+  /** What the check found in a rewrite that was then mended. Such a rewrite waits to be read. */
+  mended?: string
 }
 
 /** What is connected. Keys themselves are never kept in session state. */
@@ -22,7 +29,11 @@ export type Setup = {
   /** The sign-in page for an AI that connects in the browser. */
   link: string
   /** Why the last try to connect failed. */
-  problem: string; isNaming: boolean; models: readonly string[]
+  problem: string
+  /** The box for typing a model ID is open. */
+  isNaming: boolean
+  /** The models the picked AI offers, for the row's second dropdown. */
+  models: readonly string[]
   /** The chat is long enough that an AI which cannot see it misses something. */
   isDeep?: boolean
   /** The person hid the notice that says so, for this session. */
