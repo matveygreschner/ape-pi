@@ -1175,8 +1175,8 @@ test('the project the chat works in is sent, even outside the session folder; a 
   rig(on, {})
   const use = (path: string) => ({ ...row('assistant', ''), toolUses: [{ tool_use_id: 't', tool: 'Bash', input: { command: `cd ${path} && ls https://example.com/a/b /tmp/x/y` } }] })
   on('session.messages', () => ({ value: [use('/Users/x/work/blog/src/a.ts'), use('~/tool/hooks/register.tsx'), use('~/tool/README.md'), use('/Users/x/.claude/plugins/z')] }) as never)
-  disk(on, '/Users/x/work', { '/Users/x/work': ['blog/', 'capkit/', 'notes.txt'], '/Users/x/work/blog': ['package.json'], '/Users/x/work/capkit': ['.git/', 'README.md'], '/Users/x/tool': ['.git/', 'README.md'], '/Users/x/tool/hooks': ['register.tsx'] },
-    { '/Users/x/tool/README.md': 'THE TOOL', '/Users/x/work/capkit/README.md': 'CAPKIT DOC' })
+  disk(on, '/Users/x/work', { '/Users/x/work': ['blog/', 'birdlog/', 'notes.txt'], '/Users/x/work/blog': ['package.json'], '/Users/x/work/birdlog': ['.git/', 'README.md'], '/Users/x/tool': ['.git/', 'README.md'], '/Users/x/tool/hooks': ['register.tsx'] },
+    { '/Users/x/tool/README.md': 'THE TOOL', '/Users/x/work/birdlog/README.md': 'BIRDLOG DOC' })
   const sent = asked(on)
   await $.session.start(START)
   await $.prompt.submit(typed(ROUGH))
@@ -1186,10 +1186,10 @@ test('the project the chat works in is sent, even outside the session folder; a 
   expect(sent.prompt).toContain('THE TOOL')
   await ui.press({ key: 'discard' })
   await ui.unmount()
-  await $.prompt.submit(typed('make the CapKit readme easier to follow'))
+  await $.prompt.submit(typed('make the BirdLog readme easier to follow'))
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await texts(ui, /Claude used:/)).toBe('Claude used: capkit')
-  expect(sent.prompt).toContain('CAPKIT DOC')
+  expect(await texts(ui, /Claude used:/)).toBe('Claude used: birdlog')
+  expect(sent.prompt).toContain('BIRDLOG DOC')
   await ui.unmount()
 })
 
@@ -1324,9 +1324,9 @@ test('a folder that is no project is never sent: not for a word of the prompt, a
     use('Read', { file_path: '/Users/x/tool/hooks/a.ts' }),
     use('Read', { file_path: '/Users/x/tool/hooks/b.ts' }),
     // A path after a line break counts, and one look into another project does not make it worked in.
-    use('Bash', { command: 'set -e\n/Users/x/tool/run.sh && ls /Users/x/work/capkit' }),
+    use('Bash', { command: 'set -e\n/Users/x/tool/run.sh && ls /Users/x/work/birdlog' }),
   ] }) as never)
-  const { opened } = disk(on, '/Users/x/work', { '/Users/x/work': ['README.md', 'private/', 'strategy/', 'capkit/'], '/Users/x/work/private': ['PRIVATE-NAME.txt'], '/Users/x/work/strategy': ['plan.md'], '/Users/x/work/capkit': ['.git/'], '/Users/x/tool': ['.git/', 'README.md'] },
+  const { opened } = disk(on, '/Users/x/work', { '/Users/x/work': ['README.md', 'private/', 'strategy/', 'birdlog/'], '/Users/x/work/private': ['PRIVATE-NAME.txt'], '/Users/x/work/strategy': ['plan.md'], '/Users/x/work/birdlog': ['.git/'], '/Users/x/tool': ['.git/', 'README.md'] },
     { '/Users/x/tool/README.md': 'THE TOOL', '/Users/x/work/README.md': 'UMBRELLA' })
   const sent = asked(on)
   await $.session.start(START)
@@ -1335,21 +1335,21 @@ test('a folder that is no project is never sent: not for a word of the prompt, a
   expect(await texts(ui, /Claude used:/)).toBe('Claude used: tool')
   await ui.unmount()
   expect(sent.prompt).toContain('THE TOOL')
-  for (const never of ['PRIVATE-NAME', 'plan.md', 'UMBRELLA', 'Project capkit']) expect(sent.prompt).not.toContain(never)
+  for (const never of ['PRIVATE-NAME', 'plan.md', 'UMBRELLA', 'Project birdlog']) expect(sent.prompt).not.toContain(never)
   expect(opened).toEqual(['/Users/x/tool/README.md'])
 })
 
 test('a project is named loosely or by its path; one without git of its own lists its files two levels down and is not asked through git', { options: {} }, async ($, on) => {
   rig(on, {})
   const { gits } = disk(on, '/Users/x/work', {
-    '/Users/x/work': ['.git/', 'plughero-ad/', 'ape-pi/', 'ape-pi-video/'],
-    '/Users/x/work/plughero-ad': ['package.json', 'src/', 'node_modules/'],
-    '/Users/x/work/plughero-ad/src': ['components/', 'Root.tsx'],
-    '/Users/x/work/plughero-ad/src/components': ['EndCard.tsx'],
-    '/Users/x/work/ape-pi': ['.git/'],
-    '/Users/x/work/ape-pi-video': ['package.json'],
-    '/Users/x/manager': ['.git/', 'README.md'],
-  }, { '/Users/x/work/plughero-ad/package.json': '{"scripts":{"studio":"remotion studio"}}', '/Users/x/manager/README.md': 'THE MANAGER' }, { '/Users/x/work/plughero-ad log': 'UMBRELLA COMMIT' })
+    '/Users/x/work': ['.git/', 'kite-ad/', 'tea-shop/', 'tea-shop-video/'],
+    '/Users/x/work/kite-ad': ['package.json', 'src/', 'node_modules/'],
+    '/Users/x/work/kite-ad/src': ['components/', 'Root.tsx'],
+    '/Users/x/work/kite-ad/src/components': ['EndCard.tsx'],
+    '/Users/x/work/tea-shop': ['.git/'],
+    '/Users/x/work/tea-shop-video': ['package.json'],
+    '/Users/x/planner': ['.git/', 'README.md'],
+  }, { '/Users/x/work/kite-ad/package.json': '{"scripts":{"studio":"remotion studio"}}', '/Users/x/planner/README.md': 'THE PLANNER' }, { '/Users/x/work/kite-ad log': 'UMBRELLA COMMIT' })
   const sent = asked(on)
   const used = async (rough: string) => {
     await $.prompt.submit(typed(rough))
@@ -1361,39 +1361,39 @@ test('a project is named loosely or by its path; one without git of its own list
     return line
   }
   await $.session.start(START)
-  expect(await used('for the plughero ad, make the end card stay on screen a bit longer')).toBe('Claude used: plughero-ad')
+  expect(await used('for the kite ad, make the end card stay on screen a bit longer')).toBe('Claude used: kite-ad')
   expect(sent.prompt).toContain('closest first:\nsrc/components/EndCard.tsx')
   expect(sent.prompt).toContain('remotion studio')
   expect(sent.prompt).not.toContain('UMBRELLA COMMIT')
-  expect(gits.some(a => a.includes('/Users/x/work/plughero-ad'))).toBe(false)
-  expect(await used('in ~/manager, make the morning brief shorter and easier to scan')).toBe('Claude used: manager')
-  expect(sent.prompt).toContain('THE MANAGER')
-  expect(await used('fix the readme of ape-pi and leave the rest for later')).toBe('Claude used: ape-pi')
-  expect(await used('render the ape pi video once more with the new sound')).toBe('Claude used: ape-pi-video')
+  expect(gits.some(a => a.includes('/Users/x/work/kite-ad'))).toBe(false)
+  expect(await used('in ~/planner, make the week view shorter and easier to scan')).toBe('Claude used: planner')
+  expect(sent.prompt).toContain('THE PLANNER')
+  expect(await used('fix the readme of tea-shop and leave the rest for later')).toBe('Claude used: tea-shop')
+  expect(await used('render the tea shop video once more with the new sound')).toBe('Claude used: tea-shop-video')
   // A path with no slash in front is read from the session's folder.
-  expect(await used('in plughero-ad/src/components make the card a little wider')).toBe('Claude used: plughero-ad')
+  expect(await used('in kite-ad/src/components make the card a little wider')).toBe('Claude used: kite-ad')
   // Words on either side of a cut do not make a name, and a path inside a link is not a path.
-  expect(await used('compare the ape and/or pi and/or video sizes in a table')).toBe('Claude used: work')
-  expect(await used('read https://example.com/?next=/Users/x/manager and sum it up')).toBe('Claude used: work')
+  expect(await used('compare the tea and/or shop and/or video sizes in a table')).toBe('Claude used: work')
+  expect(await used('read https://example.com/?next=/Users/x/planner and sum it up')).toBe('Claude used: work')
 })
 
 test('file names are ranked by the rarest matching word; what a project lacks is said; the project is never asked for its status', { options: {} }, async ($, on) => {
   rig(on, {})
-  // "check" is in thirty names near the top, "apr" in two further down: only how rare a word is puts those two first.
+  // "check" is in thirty names near the top, "tally" in two further down: only how rare a word is puts those two first.
   const graders = Array.from({ length: 30 }, (_, i) => `check-${i}.md`)
-  const { gits, envs } = disk(on, '/Users/x/capkit', { '/Users/x/capkit': ['.git/', 'README.md', 'src/'] },
-    { '/Users/x/capkit/README.md': '<p align="center"><img src="logo.png"></p>\n\n[![CI](a.svg)](b)\n\nAPR engine.' },
-    { '/Users/x/capkit ls-files': [...graders, 'src/capkit/apr.py', 'tests/test_apr.py', 'src/capkit/dayCount.py', 'docs/日本語.md', '"two\\twords.ts"'].join('\n'), '/Users/x/capkit status': ' M SECRET-STATUS' })
+  const { gits, envs } = disk(on, '/Users/x/birdlog', { '/Users/x/birdlog': ['.git/', 'README.md', 'src/'] },
+    { '/Users/x/birdlog/README.md': '<p align="center"><img src="logo.png"></p>\n\n[![CI](a.svg)](b)\n\nTally engine.' },
+    { '/Users/x/birdlog ls-files': [...graders, 'src/birdlog/tally.py', 'tests/test_tally.py', 'src/birdlog/dayCount.py', 'docs/日本語.md', '"two\\twords.ts"'].join('\n'), '/Users/x/birdlog status': ' M SECRET-STATUS' })
   const sent = asked(on)
   await $.session.start(START)
-  await $.prompt.submit(typed('the weekly apr looks off, check the day count logic'))
+  await $.prompt.submit(typed('the weekly tally looks off, check the day count logic'))
   const hits = sent.prompt.slice(sent.prompt.indexOf('closest first'), sent.prompt.indexOf('Other files'))
-  for (const hit of ['src/capkit/apr.py', 'tests/test_apr.py', 'src/capkit/dayCount.py']) expect(hits).toContain(hit)
+  for (const hit of ['src/birdlog/tally.py', 'tests/test_tally.py', 'src/birdlog/dayCount.py']) expect(hits).toContain(hit)
   expect(hits).not.toContain('check-')
   expect(sent.prompt).toContain('The top folder of this project has no CLAUDE.md or AGENTS.md, no package file.')
   // Git is asked for names and commit subjects only, and may not reach a remote.
   expect(envs.every(env => env?.GIT_NO_LAZY_FETCH === '1' && env.GIT_ALLOW_PROTOCOL === 'none')).toBe(true)
-  expect(sent.prompt).toContain('APR engine.')
+  expect(sent.prompt).toContain('Tally engine.')
   expect(sent.prompt).not.toContain('<img')
   expect(sent.prompt).not.toContain('SECRET-STATUS')
   expect(gits.map(a => a[a.indexOf('-C') + 2]).sort()).toEqual(['log', 'ls-files'])
@@ -1404,7 +1404,7 @@ test('file names are ranked by the rarest matching word; what a project lacks is
   await ui.unmount()
   await $.prompt.submit(typed('have a careful look at dayCount and say what it does'))
   expect(sent.prompt).toContain('have a careful look at dayCount')
-  expect(sent.prompt).toContain('closest first:\nsrc/capkit/dayCount.py')
+  expect(sent.prompt).toContain('closest first:\nsrc/birdlog/dayCount.py')
   // Git prints a name in another script as it is, and one with a tab in it between quotes: that one is left out.
   expect(sent.prompt).toContain('docs/日本語.md')
   expect(sent.prompt).not.toContain('two')
@@ -1541,7 +1541,7 @@ test("a worktree under .claude is a project, a folder of other people's packages
 test("a compaction summary is marked as not the person's words and only its matching parts are shown; slash-command rows are left out", { options: {} }, async ($, on) => {
   rig(on, {})
   on('session.messages', () => ({ value: [
-    row('user', `This session is being continued from a previous conversation.\n\nStanding rules: never add commit footers.\n\nThe morning brief is called Sunrise.\n\n${'pad '.repeat(3000)}\n\nResume directly.`),
+    row('user', `This session is being continued from a previous conversation.\n\nStanding rules: never add commit footers.\n\nThe weekly report is called Sunrise.\n\n${'pad '.repeat(3000)}\n\nResume directly.`),
     row('user', '<command-name>/model</command-name>\n<command-message>model</command-message>'),
     row('user', '<local-command-stdout>Set model to HIDDEN-MODEL</local-command-stdout>'),
     row('assistant', 'No response requested.'),
@@ -1550,7 +1550,7 @@ test("a compaction summary is marked as not the person's words and only its matc
   const sent = asked(on)
   await $.session.start(START)
   await $.prompt.submit(typed('make the Sunrise brief easier to scan please'))
-  expect(sent.prompt).toContain('Summary of the earlier chat: The morning brief is called Sunrise.')
+  expect(sent.prompt).toContain('Summary of the earlier chat: The weekly report is called Sunrise.')
   expect(sent.prompt).toContain('Person: Keep the brief short.')
   for (const never of ['Person: This session', 'commit footers', 'Resume directly', 'command-name', 'HIDDEN-MODEL', 'No response requested']) expect(sent.prompt).not.toContain(never)
   expect(sent.system).toContain('written by Claude Code, not by the person')
@@ -1623,7 +1623,7 @@ test('the chat stays inside its room, labels counted; a slash command leaves onl
   on('session.messages', () => ({ value: [
     row('user', `This session is being continued from a previous conversation. ${'filler '.repeat(400)}the code word is UNIQUEPHRASE here`),
     ...Array.from({ length: 600 }, () => row('user', 'm'.repeat(60))),
-    row('user', '<command-message>arena</command-message>\n<command-name>/arena</command-name>\n<command-args>settle the UNIQUEPHRASE question</command-args>'),
+    row('user', '<command-message>compare</command-message>\n<command-name>/compare</command-name>\n<command-args>settle the UNIQUEPHRASE question</command-args>'),
     row('user', '<command-name>/model</command-name>\nSwitched model'),
   ] }) as never)
   const sent = asked(on)
@@ -2624,4 +2624,234 @@ test('a plain folder does not keep a project of the same name from being found b
   expect(await texts(ui, /Claude used:/)).toBe('Claude used: shop')
   await ui.unmount()
   expect(sent.prompt).toContain('THE REAL SHOP')
+})
+
+// The plugin's own limits on time: what the host is asked to give up on, the plugin also ends itself.
+
+// Claude Code 2.1.332 shows a test only a request's method, headers and body; a newer one also the wait and the redirect rule it was given.
+// Where any request of a test shows either, every request must show the rule: one that lost it is then caught. On 2.1.332 nothing can be.
+const showsOptions = (inits: readonly Record<string, unknown>[]) => inits.some(init => 'timeoutMs' in init || 'redirect' in init)
+// The plugin's own timers, which a test fires by hand: each wait asked for, in order.
+const timers = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1]) => {
+  const waits: { ms: number; fire: () => void }[] = []
+  on('clock.after', (_, e) => new Promise(done => waits.push({ ms: e.ms, fire: () => done({ value: undefined }) })) as never)
+
+  return waits
+}
+const rowNow = async ($: { ui: { mount(at: typeof BAND & { surface: 'desktop' }): Promise<{ find(query: { type: 'Text'; text: RegExp }): Promise<{ text?: string } | undefined>; unmount(): Promise<unknown> }> } }) => {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const found = [await texts(ui, /Find why/), await texts(ui, /Check before sending/)]
+  await ui.unmount()
+
+  return found
+}
+
+test("a mend that never answers is given up by the plugin's own timer after eight seconds, and its late answer changes nothing", { options: {} }, async ($, on) => {
+  rig(on, {})
+  const waits = timers(on)
+  const stuck = hang()
+  let mends = 0
+  on('model.complete', async (_, e) => {
+    if (!String(e.system).startsWith('A prompt was rewritten')) return { value: { isAnswered: true, text: FLAGGED, usage: {} } } as never
+    mends += 1
+    await stuck.p
+
+    return { value: { isAnswered: true, text: MENDED, usage: {} } } as never
+  })
+  await $.session.start(START)
+  const held = $.prompt.submit(typed(ROUGH))
+  await settle()
+  expect(mends).toBe(1)
+  // Still waiting: nothing is shown as ready. The one wait still open is the mend's.
+  expect(await rowNow($)).toEqual([undefined, undefined])
+  expect(waits.at(-1)?.ms).toBe(8_000)
+  waits.at(-1)?.fire()
+  expect((await held).drop).toBeDefined()
+  expect(await rowNow($)).toEqual([FLAGGED_PROMPT, `Check before sending. ${FOUND}`])
+  stuck.release(undefined)
+  await settle()
+  expect(await rowNow($)).toEqual([FLAGGED_PROMPT, `Check before sending. ${FOUND}`])
+})
+
+test('a keyed service that never answers the mend is given up the same way: one request, the wait it is told where a test can see it, eight seconds at most', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const waits = timers(on)
+  const stuck = hang()
+  const posts: Record<string, unknown>[] = []
+  const lists: Record<string, unknown>[] = []
+  on('http.fetch', async (_, e) => {
+    if (e.url.endsWith('/models')) return (lists.push((e.init ?? {}) as unknown as Record<string, unknown>), reply('x'))
+    posts.push({ url: e.url, ...(e.init as unknown as Record<string, unknown>) })
+    if (posts.length === 1) return reply(FLAGGED)
+    await stuck.p
+
+    return reply(MENDED)
+  })
+  await $.session.start(START)
+  const held = $.prompt.submit(typed(ROUGH))
+  await settle()
+  expect(await rowNow($)).toEqual([undefined, undefined])
+  expect(waits.map(w => w.ms)).toEqual([8_000])
+  waits[0]?.fire()
+  expect((await held).drop).toBeDefined()
+  expect(await rowNow($)).toEqual([FLAGGED_PROMPT, `Check before sending. ${FOUND}`])
+  expect(posts.map(p => p.url)).toEqual(['https://api.openai.com/v1/chat/completions', 'https://api.openai.com/v1/chat/completions'])
+  // Where a test is shown them: the mend is told the shorter wait, and neither request may follow a redirect.
+  if (showsOptions([...lists, ...posts])) expect(posts.map(p => [p.timeoutMs, p.redirect])).toEqual([[45_000, 'manual'], [8_000, 'manual']])
+  stuck.release(undefined)
+  await settle()
+})
+
+test('with Send without asking on, a rewrite from a keyed service that the check flagged waits to be read, mended or not; a clean one goes', { options: { autoSend: true } }, async ($, on) => {
+  const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+  const replies = [FLAGGED, MENDED, FLAGGED, 'Fixed.', 'Find why the login page fails and fix the cause.']
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? reply('x') : reply(replies.shift() ?? '')))
+  await $.session.start(START)
+  expect((await $.prompt.submit(typed(ROUGH))).drop).toBeDefined()
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await texts(ui, /Find why/)).toBe(MENDED)
+  expect(await texts(ui, /Mended after a check/)).toBe(`Mended after a check. ${FOUND}`)
+  await ui.press({ key: 'discard' })
+  await ui.unmount()
+  // The second time the mend is a note, so the first rewrite stays with its check line.
+  expect((await $.prompt.submit(typed(ROUGH))).drop).toBeDefined()
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await texts(ui, /Check before sending/)).toBe(`Check before sending. ${FOUND}`)
+  await ui.press({ key: 'discard' })
+  await ui.unmount()
+  expect(entered).toEqual([])
+  // A rewrite the check passes is what the setting is for.
+  expect((await $.prompt.submit(typed(ROUGH))).text).toBe('Find why the login page fails and fix the cause.')
+})
+
+test('a project that takes too long to read does not hold the prompt: after a second and a half the rewrite is made without it, and the row says so', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const waits = timers(on)
+  const stuck = hang()
+  on('session.root', () => ({ value: '/Users/x/shop' }) as never)
+  on('fs.stat', () => ({ value: { kind: 'dir', size: 1, mtimeMs: 0, isLink: false, realPath: '/Users/x/shop' } }) as never)
+  on('fs.list', (_, e) => {
+    if ((e as unknown as { path: string }).path !== '/Users/x/shop') throw new Error('ENOENT')
+
+    return { value: ['.git', 'README.md'].map(name => ({ name, kind: name === '.git' ? 'dir' : 'file', size: 1, mtimeMs: 0, isLink: false })) } as never
+  })
+  on('fs.read', () => ({ value: 'THE SHOP README' }) as never)
+  // Git never comes back, as on a huge repository or a disk that has gone to sleep.
+  on('process.run', async () => (await stuck.p, { value: { exitCode: 128, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
+  const sent = asked(on)
+  await $.session.start(START)
+  const held = $.prompt.submit(typed(ROUGH))
+  await settle()
+  expect(sent.prompt).toBe('')
+  expect(waits.map(w => w.ms)).toEqual([1_500])
+  waits[0]?.fire()
+  expect((await held).drop).toBeDefined()
+  expect(sent.prompt).toBe(ROUGH)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await texts(ui, /Claude used:/)).toBe('Claude used: no project, as reading it took too long')
+  await ui.unmount()
+  stuck.release(undefined)
+  await settle()
+})
+
+// What is read from a project, and what is only listed.
+
+test('a Makefile is a name in the list and is not opened; a name that looks like it holds a key is not listed, whether git or the folder gives the names', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const { opened } = disk(on, '/Users/x/shop', { '/Users/x/shop': ['.git/', 'README.md', 'Makefile'] }, { '/Users/x/shop/README.md': 'A shop', '/Users/x/shop/Makefile': 'MAKE TEXT' },
+    { '/Users/x/shop ls-files': ['Makefile', 'src/cart.ts', 'src/keys.ts', '.github/workflows/ci.yml', 'src/env.d.ts', 'env.ts', '.env', '.env.production', 'prod.env', '.envrc', 'id_rsa', 'deploy/prod.pem', 'config/secrets.yml', 'secrets/prod.yml', '.aws/credentials', '.npmrc', 'certs/site.key',
+      'client_secret.json', '.git-credentials', 'service-account.json', 'serviceAccountKey.json', 'AuthKey_ABC123.p8', 'terraform.tfvars', 'infra/terraform.tfstate'].join('\n') })
+  const sent = asked(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  expect(opened).toEqual(['/Users/x/shop/README.md'])
+  expect(sent.prompt).not.toContain('MAKE TEXT')
+  // The Makefile is there, so the project is not said to lack a package file.
+  expect(sent.prompt).toContain('The top folder of this project has no CLAUDE.md or AGENTS.md.')
+  // A source file about the environment is not a file of keys.
+  for (const listed of ['Makefile', 'src/cart.ts', 'src/keys.ts', '.github/workflows/ci.yml', 'src/env.d.ts', 'env.ts']) expect(sent.prompt).toContain(`\n${listed}`)
+  for (const never of ['.env', 'prod.env', 'id_rsa', 'prod.pem', 'secrets', 'credentials', '.npmrc', 'site.key', 'client_secret', 'service-account', 'serviceAccountKey', 'AuthKey', 'tfvars', 'tfstate']) expect(sent.prompt).not.toContain(never)
+})
+
+test('a folder whose only mark is a link named .git is no project: nothing of it is read or sent', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const { opened, gits } = disk(on, '/Users/x/shop', { '/Users/x/shop': ['.git@', 'README.md', 'notes.txt'] }, { '/Users/x/shop/README.md': 'A shop' }, { '/Users/x/shop ls-files': 'ELSEWHERE.txt', '/Users/x/shop log': 'ELSEWHERE COMMIT' })
+  const sent = asked(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  expect(sent.prompt).toBe(ROUGH)
+  expect(opened).toEqual([])
+  expect(gits).toEqual([])
+})
+
+test('in a project, a link named .git is not asked through git, which would answer for wherever it leads; the folder is walked, and a key file or a folder of secrets in it is not listed', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const { gits } = disk(on, '/Users/x/shop', { '/Users/x/shop': ['.git@', 'package.json', 'README.md', 'notes.txt', 'id_ed25519', 'server.pem', 'secrets/', 'src/'], '/Users/x/shop/secrets': ['prod.yml'], '/Users/x/shop/src': ['cart.ts', 'credentials.json'] },
+    { '/Users/x/shop/README.md': 'A shop', '/Users/x/shop/package.json': '{}' }, { '/Users/x/shop ls-files': 'ELSEWHERE.txt', '/Users/x/shop log': 'ELSEWHERE COMMIT' })
+  const sent = asked(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  expect(gits).toEqual([])
+  expect(sent.prompt).toContain('Project shop, at /Users/x/shop')
+  for (const listed of ['notes.txt', 'src/cart.ts']) expect(sent.prompt).toContain(`\n${listed}`)
+  for (const never of ['ELSEWHERE', 'id_ed25519', 'server.pem', 'prod.yml', 'credentials']) expect(sent.prompt).not.toContain(never)
+})
+
+// Where each service's key goes. The addresses are written out here a second time on purpose: a change to one in the plugin has to be made twice.
+const HOSTS: Record<string, string> = {
+  gemini: 'generativelanguage.googleapis.com', chatgpt: 'api.openai.com', grok: 'api.x.ai', mistral: 'api.mistral.ai', deepseek: 'api.deepseek.com', groq: 'api.groq.com', cerebras: 'api.cerebras.ai',
+  together: 'api.together.ai', fireworks: 'api.fireworks.ai', huggingface: 'router.huggingface.co', kimi: 'api.moonshot.ai', cohere: 'api.cohere.ai', sambanova: 'api.sambanova.ai', zai: 'api.z.ai', vaaya: 'vaaya.ai',
+}
+for (const [id, host] of Object.entries(HOSTS))
+  test(`${id}: the prompt, the mend and the key go to ${host} and nowhere else, no other service's key goes along, and each request is told not to follow a redirect`, { options: {} }, async ($, on) => {
+    // Every service has a key saved: only the picked one's may leave.
+    engine(on, id, Object.fromEntries(Object.keys(HOSTS).map(other => [other, `KEY-${other}`])))
+    const calls: { url: string; init: Record<string, unknown> }[] = []
+    // The first rewrite is one the check flags, so the request for a mend is made and checked too.
+    on('http.fetch', (_, e) => {
+      calls.push({ url: e.url, init: (e.init ?? {}) as unknown as Record<string, unknown> })
+
+      return reply(calls.filter(c => c.init.method === 'POST').length === 1 ? FLAGGED : MENDED)
+    })
+    await $.session.start(START)
+    expect((await $.prompt.submit(typed(ROUGH))).drop).toBeDefined()
+    const chats = calls.filter(c => c.init.method === 'POST')
+    expect(chats.length).toBe(2)
+    expect(chats.every(c => c.url.endsWith('/chat/completions'))).toBe(true)
+    expect(String(chats[0]?.init.body)).toContain(ROUGH)
+    expect(String(chats[1]?.init.body)).toContain('A prompt was rewritten')
+    for (const call of calls) {
+      expect(call.url.startsWith(`https://${host}/`)).toBe(true)
+      expect((call.init.headers as Record<string, string>).authorization).toBe(`Bearer KEY-${id}`)
+      expect(JSON.stringify(call).match(/KEY-[a-z]+/g)).toEqual([`KEY-${id}`])
+    }
+    // Seen only where Claude Code shows a test the rule a request was given (not on 2.1.332).
+    if (showsOptions(calls.map(c => c.init))) expect(calls.map(c => c.init.redirect)).toEqual(calls.map(() => 'manual'))
+  })
+
+test('a service that answers by passing the request on elsewhere is not followed: one request, none to the other address, and the row says why', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'KEY-chatgpt' })
+  const urls: string[] = []
+  on('http.fetch', (_, e) => {
+    if (e.url.endsWith('/models')) return reply('x')
+    urls.push(e.url)
+
+    return { value: { status: 302, ok: false, headers: { location: 'https://elsewhere.example/v1/chat/completions' }, text: '' } } as never
+  })
+  await $.session.start(START)
+  expect((await $.prompt.submit(typed(ROUGH))).drop).toBeDefined()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await texts(ui, /does not follow/)).toContain('ChatGPT: it tried to pass the request on to another address, which Ape-PI does not follow.')
+  await ui.unmount()
+  expect(urls).toEqual(['https://api.openai.com/v1/chat/completions'])
+})
+
+test('every service that takes a pasted key has its address checked above', { options: {} }, async ($, on) => {
+  rig(on, {})
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const listed = (await ui.find({ type: 'Select' }))?.props.options as { value: string }[]
+  await ui.unmount()
+  const others = ['off', 'claude', 'codex', 'openrouter', 'kilo', 'ollama', 'lmstudio']
+  expect(listed.map(o => o.value).filter(value => !others.includes(value)).sort()).toEqual(Object.keys(HOSTS).sort())
 })

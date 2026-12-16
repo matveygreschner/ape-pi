@@ -57,7 +57,7 @@ The person reads these two lines to see how you understood them. Claude never se
 The four kinds:
 - follow-up: it points back at this conversation, picks items from a list, corrects or continues work under way, or answers Claude ("do number 4 and 6", "just the cancel one", "same for the other page").
 - task: it names one clear change, fix or job ("the weekly total looks off, check the date logic", "add a shell alias for git status").
-- open: an idea, a wish, a goal, a bare word or two, or a vague ask, where what to do is not settled yet ("make it better", "onboarding", "i want this to feel professional", "a tool that tells small shops which loan is cheapest").
+- open: an idea, a wish, a goal, a bare word or two, or a vague ask, where what to do is not settled yet ("make it better", "onboarding", "i want this to feel professional", "a tool that tells a book club what to read next").
 - question: it asks for an answer, a review or an opinion, with nothing to change.
 When it could be two kinds, pick the narrower one: follow-up before task, task before open. A request worded as a question ("can you fix", "could you add") is still a request, not a question.
 
@@ -156,7 +156,7 @@ const KEYED: readonly (readonly [string, string, string, string, string, string]
   ['kimi', 'Kimi', 'https://api.moonshot.ai/v1/chat/completions', 'kimi-k3.1-pro', 'https://platform.kimi.ai/console/api-keys', 'Create a key and paste it.'],
   ['cohere', 'Cohere', 'https://api.cohere.ai/compatibility/v1/chat/completions', 'command-a-plus-05-2026', 'https://dashboard.cohere.com/api-keys', 'Copy your trial key and paste it. The trial key is free for 1,000 calls a month.'],
   ['sambanova', 'SambaNova', 'https://api.sambanova.ai/v1/chat/completions', 'gpt-oss-120b', 'https://cloud.sambanova.ai', 'Sign up, open API keys and URLs, create a key and paste it. The free tier needs no card and allows 20 calls a day.'],
-  ['zai', 'Z.ai', 'https://api.z.ai/api/paas/v4/chat/completions', 'glm-4.7-flash', 'https://z.ai/manage-apikey/apikey-list', 'Sign up, create an API key and paste it. Z.ai lists its Flash models as free.'],
+  ['zai', 'Z.ai', 'https://api.z.ai/api/paas/v4/chat/completions', 'glm-4.7-flash', 'https://z.ai/manage-apikey/apikey-list', 'Sign up, create an API key and paste it. Z.ai lists GLM-4.7-Flash as free; its newer models are paid.'],
   ['vaaya', 'Vaaya', 'https://vaaya.ai/api/llm/v1/chat/completions', 'openai/gpt-oss-120b:free', 'https://vaaya.ai', 'Connect a GitHub account that is at least 90 days old, copy the key it shows and paste it. Its free models need no card.'],
 ]
 // Free models behind one address that asks for no key and no account. What it costs is said in the row: the prompt may be kept.
@@ -256,12 +256,22 @@ const askCodex = async ($: EngineInterface, system: string, text: string) => {
 
 // The session's own Claude: nothing to connect, and no other company sees the prompt. It alone gets the chat and the project, which it already has.
 // A project's files can be a stranger's, so they are left out when nobody will read the rewrite before it is sent.
+/** `work`, or `late` once `ms` have passed. The host is told its own time limits, and may not keep them: this one is the plugin's own. The work itself cannot be stopped: its answer is dropped. */
+const within = <T,>($: EngineInterface, ms: number, work: Promise<T>, late: T) =>
+  new Promise<T>((resolve, reject) => {
+    const timer = $.clock.after(ms, () => resolve(late))
+    void work.then(resolve, reject).finally(() => timer.cancel())
+  })
+// Reading a project took 20 to 60 milliseconds when measured. A slow disk or a huge repository does not hold the prompt: the rewrite is made without the project, and the row says so.
+const BRIEF_MS = 1_500
+const NO_BRIEF = { brief: '', names: ['no project, as reading it took too long'] }
+
 const askClaude = async ($: EngineInterface, system: string, text: string, isRead: boolean, model = 'haiku', ifChat = '') => {
   const maxTokens = 8000
   const read = await $.session.messages({ last: 400 }).catch(() => [])
   const rows = Array.isArray(read) ? read : []
   const chat = chatFor(rows, text)
-  const { brief, names: projects } = isRead ? await projectBrief($, rows, text) : { brief: '', names: [] }
+  const { brief, names: projects } = isRead ? await within($, BRIEF_MS, projectBrief($, rows, text), NO_BRIEF) : { brief: '', names: [] }
   const around = [brief && `<project>\n${brief}\n</project>`, chat && `<chat>\n${chat}\n</chat>`].filter(Boolean)
   // A cut can land inside an emoji, and half of one is not text a request may carry.
   const prompt = [...around, around.length > 0 ? `The rough prompt to rewrite:\n\n${text}` : text].join('\n\n').replace(/\p{Cs}/gu, '')
@@ -451,7 +461,7 @@ const askApi = async ($: EngineInterface, api: Api, system: string, text: string
 }
 
 // A rewrite the check flags is mended once by the AI that wrote it, told exactly what the check found: a model finds its own slips badly and mends named ones well.
-// Bounded on purpose: one try, a short wait (a mend took 2 to 5 seconds when measured), and the mend is used only when it passes the same check
+// Bounded on purpose: one try, a wait the plugin ends itself after REPAIR_MS (a mend took 2 to 7 seconds when measured), and the mend is used only when it passes the same check
 // and differs from the first rewrite by at most one sentence for each thing the check named. A rewrite that passes costs nothing more.
 const REPAIR_MS = 8_000
 const REPAIR = `A prompt was rewritten for Claude Code, and a check found something in the rewrite that the person did not ask for. You get the person's rough prompt, the rewrite, and what the check found. Mend only what the check found:
@@ -498,7 +508,7 @@ export const improve = async ($: EngineInterface, o: PluginOptions, who: string,
         ? askApi($, api, REPAIR, found, listed, REPAIR_MS)
         : // Codex takes longer to start than the wait allows, and a service with no model named would be asked for its list first: those keep their check line.
           Promise.resolve('')
-    mended = head(clean(await again.catch(() => ''))).answer
+    mended = head(clean(await within($, REPAIR_MS, again.catch(() => ''), ''))).answer
   }
   // A note in place of the prompt ("Fixed."), a command, a mend the check still flags, or one that changed more than what the check named
   // (a dropped request, an added line of its own) is not the mend asked for.

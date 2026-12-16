@@ -7,9 +7,9 @@ import { untag } from './chat'
 // A folder that holds one of these is the top of a project.
 const MARKS = ['.git', 'package.json', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod', 'Gemfile', 'pom.xml', 'composer.json', 'CLAUDE.md', 'AGENTS.md']
 // The only files that are opened, and how much of each is kept. Every other file is a name in a list.
-const DOCS: readonly (readonly [string, number])[] = [['CLAUDE.md', 6000], ['AGENTS.md', 4000], ['README.md', 3000], ['package.json', 1500], ['pyproject.toml', 1500], ['Cargo.toml', 1000], ['go.mod', 500], ['Makefile', 1000]]
+const DOCS: readonly (readonly [string, number])[] = [['CLAUDE.md', 6000], ['AGENTS.md', 4000], ['README.md', 3000], ['package.json', 1500], ['pyproject.toml', 1500], ['Cargo.toml', 1000], ['go.mod', 500]]
 // What a rewrite most often gets wrong when it is missing: said out loud, so it is not made up.
-// A build file of a kind that is not read (Package.swift, build.gradle) still counts as one being there.
+// A build file of a kind that is not read (Makefile, Package.swift, build.gradle) still counts as one being there.
 const EXPECTED: readonly (readonly [string, RegExp])[] = [
   ['CLAUDE.md or AGENTS.md', /^(CLAUDE|AGENTS)\.md$/],
   ['README.md', /^README\.md$/i],
@@ -17,6 +17,9 @@ const EXPECTED: readonly (readonly [string, RegExp])[] = [
 ]
 // Not listed: hidden and generated folders, and a name with a line break in it, which would read as lines of its own.
 const SKIPPED = /^(\..*|node_modules|dist|build|out|target|vendor|venv|__pycache__)$|[\u0000-\u001f\u007f]/
+// Not listed either, whether git or the folder gives the names: a file or folder with one of the usual names for what holds a key or a password.
+// A list of names is never complete, and it is names only. env.ts and env.d.ts are source files, and stay.
+const SECRET = /^\.env|\.env$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|tfvars|tfstate)$|^\.(npmrc|netrc|pypirc|pgpass|htpasswd)$|(^|[._-])(secrets?|credentials?)([._-]|$)|service[-_]?account/i
 // Folders that are the system's or Claude Code's own, or where other people's packages are kept, never the project. A worktree under .claude/worktrees is one.
 const NOT_A_PROJECT = /^\/(private\/)?(tmp|var)\/|^\/(usr|bin|sbin|etc|opt|dev|System|Library|Applications)\/|\/(\.claude(?!\/worktrees\/[^/]+)|node_modules|\.git|site-packages|\.cargo|\.rustup|\.npm|\.m2|\.gem|go\/pkg\/mod|\.vscode\/extensions|\.bun|\.deno|\.cache|\.pnpm-store|\.yarn|\.nvm|\.pyenv|\.rbenv|\.gradle|\.nuget|Library\/Caches)(\/|$)/i
 
@@ -43,7 +46,7 @@ const whole = (paths: readonly string[], home: string) =>
 // Every text in a tool call's input, with the name of the field it is in.
 const leaves = (value: unknown, key = ''): (readonly [string, string])[] =>
   typeof value === 'string' ? [[key, value]] : value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => leaves(v, Array.isArray(value) ? key : k)) : []
-// The names whose words stand side by side in what was said: "plughero ad" is plughero-ad. The longest name wins and a word counts once, so "ape pi video" is not ape-pi too.
+// The names whose words stand side by side in what was said: "kite ad" is kite-ad. The longest name wins and a word counts once, so "tea shop video" is not tea-shop too.
 const mentioned = (said: readonly string[], names: readonly string[]) => {
   const taken = new Set<number>()
 
@@ -97,8 +100,8 @@ const isOff = (flat: string) => flat.length < 2 || !flat.startsWith('/') || TOO_
 async function projectOf($: EngineInterface, path: string) {
   for (let dir = path; ; dir = dir.slice(0, dir.startsWith('/') ? dir.lastIndexOf('/') : Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))) {
     if (isOff(flatten(dir))) return ''
-    // A folder that only has a mark's name is no mark, but .git is a folder.
-    if ((await list($, dir)).some(e => MARKS.includes(e.name) && (e.name === '.git' || e.kind !== 'dir'))) {
+    // A folder that only has a mark's name is no mark, but .git is a folder. A link named .git is no mark: it says nothing about this folder.
+    if ((await list($, dir)).some(e => MARKS.includes(e.name) && (e.name === '.git' ? e.kind !== 'other' : e.kind !== 'dir'))) {
       // A link is judged by where it lands: one that leads to the home folder, to Claude Code's own or to a folder of packages is no project either.
       // Nor is a folder whose place cannot be told. A session started inside one of those places is the person's own choice, and stays.
       const real = flatten((await $.fs.stat(dir, { resolve: true }).then(s => s.realPath, () => undefined)) ?? '')
@@ -145,11 +148,11 @@ async function filesOf($: EngineInterface, dir: string, hasGit: boolean) {
   const tracked = hasGit ? await git($, dir, 'ls-files', '--cached', '--others', '--exclude-standard') : undefined
   // What git answers stands, even when it is nothing: walking the folder would list the files it ignores.
   // Git puts a name with a line break, a tab or a quote in it between quotes: those are not listed.
-  if (tracked !== undefined) return tracked ? tracked.split('\n').filter(name => !name.startsWith('"')) : []
+  if (tracked !== undefined) return tracked ? tracked.split('\n').filter(name => !name.startsWith('"') && !name.split('/').some(part => SECRET.test(part))) : []
   const names: string[] = []
   let folders = ['']
   for (let depth = 0; depth < 3 && folders.length > 0; depth++) {
-    const found = (await Promise.all(folders.map(async at => (await list($, `${dir}${at && '/'}${at}`)).filter(e => !SKIPPED.test(e.name)).slice(0, 300).map(e => ({ name: `${at}${at && '/'}${e.name}`, isDir: e.kind === 'dir' })))))
+    const found = (await Promise.all(folders.map(async at => (await list($, `${dir}${at && '/'}${at}`)).filter(e => !SKIPPED.test(e.name) && !SECRET.test(e.name)).slice(0, 300).map(e => ({ name: `${at}${at && '/'}${e.name}`, isDir: e.kind === 'dir' })))))
       .flat()
     names.push(...found.filter(e => !e.isDir).map(e => e.name))
     folders = found.filter(e => e.isDir).map(e => e.name).slice(0, 60)
@@ -161,8 +164,8 @@ async function filesOf($: EngineInterface, dir: string, hasGit: boolean) {
 async function describe($: EngineInterface, dir: string, why: string, text: string, isMain: boolean) {
   const here = await list($, dir)
   const share = isMain ? 1 : 0.4
-  // Only a folder with its own .git is asked: git would answer for a repository above it.
-  const hasGit = here.some(e => e.name === '.git')
+  // Only a folder with its own .git is asked: git would answer for a repository above it. A link named .git is not one: git would answer for wherever it leads.
+  const hasGit = here.some(e => e.name === '.git' && e.kind !== 'other')
   // A plain file only: a link could lead to any file on the computer. A README is read however its name is spelled.
   const plain = (name: string) => here.find(e => e.kind === 'file' && (e.name === name || (name === 'README.md' && e.name.toLowerCase() === 'readme.md')))?.name
   const [docs, files, commits] = await Promise.all([
