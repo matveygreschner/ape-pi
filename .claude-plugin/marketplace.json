@@ -1,0 +1,11 @@
+{
+  "name": "ape-pi",
+  "owner": { "name": "Ape-PI" },
+  "plugins": [
+    {
+      "name": "ape-pi",
+      "source": "./",
+      "description": "Another AI rewrites your prompt the way an expert Claude Code user would. You approve it, then it goes to Claude."
+    }
+  ]
+}

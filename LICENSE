@@ -1,0 +1,35 @@
+Ape-PI Proprietary License
+
+Copyright (c) 2026 Matvey Greschner. All rights reserved.
+
+This software and its documentation, including the prompts and instructions in
+them, are the property of the copyright holder. They are not open source.
+
+1. What you may do. You may install and run unmodified copies of Ape-PI from the
+   copyright holder, or from a marketplace or directory where the holder has
+   listed it, for any purpose, including commercial work, by you or your
+   organization, and read the source to check what it does.
+
+2. What you may not do without written permission:
+   - copy the software, except as needed to install, run and back it up;
+   - change it or make another work based on it;
+   - publish, share, sell, rent, sublicense or host it, or any part of it;
+   - reuse its source code, prompts or artwork in another product or service;
+   - use the name "Ape-PI" or its logo, except as TRADEMARK.md allows;
+   - remove this notice.
+
+3. Earlier releases. Copies released under the MIT License (versions up to and
+   including 0.7.0) stay under that license. This license does not take it back.
+
+4. Other rights. Nothing here limits rights the law gives you that cannot be
+   waived, or rights you grant or receive under the terms of a site that hosts
+   the software, such as GitHub's right to let users view and fork a public
+   repository.
+
+5. Ending. These rights end if you break these terms. Then delete your copies.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.

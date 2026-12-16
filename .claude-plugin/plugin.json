@@ -1,0 +1,68 @@
+{
+  "name": "ape-pi",
+  "version": "0.3.0",
+  "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "style": {
+      "type": "string",
+      "title": "Rewrite style",
+      "description": "sharpen: adds a goal, a done check and scope limits. tidy: fixes wording only. ask: makes Claude ask you questions first.",
+      "options": [
+        "sharpen",
+        "tidy",
+        "ask"
+      ],
+      "default": "sharpen"
+    },
+    "minWords": {
+      "type": "number",
+      "title": "Shortest prompt to improve",
+      "description": "Prompts with fewer words than this go to Claude as typed, with no wait. So \"yes\" or \"do the second one\" take one Enter.",
+      "default": 5
+    },
+    "autoSend": {
+      "type": "boolean",
+      "title": "Send without asking",
+      "description": "Send the improved prompt to Claude straight away, with no approve step.",
+      "default": false
+    },
+    "openaiModel": {
+      "type": "string",
+      "title": "ChatGPT model",
+      "description": "The OpenAI model that rewrites your prompt.",
+      "default": "gpt-6-luna"
+    },
+    "geminiModel": {
+      "type": "string",
+      "title": "Gemini model",
+      "default": "gemini-flash-latest",
+      "description": "The Gemini model that rewrites your prompt."
+    },
+    "openrouterModel": {
+      "type": "string",
+      "title": "OpenRouter model",
+      "description": "The OpenRouter model that rewrites your prompt. openrouter/auto lets OpenRouter choose.",
+      "default": "openrouter/auto"
+    },
+    "customUrl": {
+      "type": "string",
+      "title": "Custom AI: address",
+      "description": "The full chat completions address, for example http://localhost:11434/v1/chat/completions.",
+      "default": ""
+    },
+    "customModel": {
+      "type": "string",
+      "title": "Custom AI: model",
+      "description": "The model name that service expects.",
+      "default": ""
+    },
+    "customKey": {
+      "type": "string",
+      "title": "Custom AI: API key",
+      "sensitive": true,
+      "description": "Optional. Kept in the system keychain. Sent only to the custom address."
+    }
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}
