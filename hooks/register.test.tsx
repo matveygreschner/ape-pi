@@ -2875,7 +2875,8 @@ test('a saved choice of a service that is no longer offered turns rewriting off:
 
 // 0.6.3. Judges of prompts the instructions were never tuned on found a pick's own "skip the others for now" gone from the rewrite:
 // the rewriter had written it as "Leave the other items on the list alone for now", the check called that a limit nobody typed, and the mend took it out.
-test('a typed "skip the others" or "except" is the person\'s own limit: said as "leave the others alone" it gets no check line and no mend, and a limit nobody typed is still named', { options: {} }, async ($, on) => {
+// 0.6.4. The four words count only when said of an item. As a name for something ("a skip button", "try/except") they set no limit, and the check must not go quiet for them.
+test('a typed "skip the others", "everything except the header" or "hold off on the others" is the person\'s own limit: said as "leave the others alone" it gets no check line and no mend; "a skip button", "try/except" and "an ignore list" set none, so a limit nobody typed is still named', { options: {} }, async ($, on) => {
   rig(on, {})
   const { mending } = answers(on, [
     'Kind: follow-up\nGoal: g\n\nWork on the export name item from your list. Leave the other items on the list alone for now.',
@@ -2898,40 +2899,42 @@ test('a typed "skip the others" or "except" is the person\'s own limit: said as 
   expect(await check('do all of them except the footer one')).toBeUndefined()
   expect(await check('the first two please, ignore the third')).toBeUndefined()
   expect(await check('do the header now and hold off on the footer')).toBeUndefined()
+  for (const own of ['do the top one and skip the others for now', 'the first one please, and ignore the rest', 'fix everything except the header', 'the name one now, hold off on the others', 'do the list but skip 3 and 4'])
+    expect(await check(own)).toBeUndefined()
   expect(mending.length).toBe(0)
   expect(await check(ROUGH)).toBe('Check before sending. A limit you did not type: "Leave the other pages alone."')
   expect(mending.length).toBe(1)
+  const NAMES = [
+    'add a skip button to the onboarding screen',
+    'wrap the parser call in try/except and log the error',
+    'add an ignore list to the linter config',
+    'make the Skip for now link on the paywall bigger',
+    'write a python except clause handler for timeouts',
+    'add a hold off period to the retry logic',
+    'wrap the upload in try/except the way the importer does',
+  ]
+  for (const name of NAMES) expect(String(await check(name))).toContain('A limit you did not type: "Leave the other pages alone."')
+  expect(mending.length).toBe(1 + NAMES.length)
 })
 
-test('the instructions for a pick, a question and a group say what the held-out comparison kept', { options: {} }, async ($, on) => {
+// 0.6.4. A rewording of these sentences was tried once on prompts the text was never tuned on (0.6.3) and failed the rule written before the runs.
+// The text below stands until a wording passes such a rule: an edit that brings the tried one back has to fail here first.
+test('the instructions for a pick, a question and a group are the 0.6.2 text: the rewording that failed its held-out rule is not in them', { options: {} }, async ($, on) => {
   rig(on, {})
   on('session.messages', () => ({ value: [row('user', 'review the planner'), row('assistant', '1. The total is wrong.\n2. The export loses the name.')] }) as never)
   const sent = asked(on)
   await $.session.start(START)
   await $.prompt.submit(typed('now do number 2 from that list'))
   for (const said of [
-    // A pick: the items in full, what should be true for each, and what the person said to leave, once and in their words.
-    'it is the same request, with what it points back at written out',
-    'Write that out in full',
-    "keep what it says to leave, once and in the person's words",
-    'no work beyond what it points at',
-    'say for each item what should be true once it is done, in the terms the chat gave and without choosing the fix',
-    'the example and the values the chat gives for it',
-    'they matter more than anything you add about method',
-    // A question: asking for the answer is enough, as wide as it was asked, and with no number of options set.
-    'it asks for an answer, a review, an opinion or advice, with nothing to change',
-    'Asking how something could or should be done ("how could we", "what should") is a question and not an open idea',
-    'Do not turn that into a limit ("make no edits", "change nothing"): asking for the answer is enough',
-    'do not narrow it to one platform, user or case they did not name',
-    'what it changes for the people already using the thing',
-    'what is left for the person to decide',
-    'Set no number of options',
-    // A group named with one example is the whole group.
-    'that thing is an example and the request is the whole group',
-    'the one they named first, and not that one alone',
-    'The group is what was asked, so writing all of it out is not other work',
-    'Only a word that singles one item out ("just the cancel one", "only number 3") makes the request that item alone',
-    'build on what the chat has established instead of asking Claude to work it out again',
+    'it asks for an answer, a review or an opinion, with nothing to change',
+    'A follow-up stays as small as what was typed. Write out what it points back at, keep what it says to leave',
+    'No goal sentence, no further ideas, no other work, and no limit of your own',
+    'A question stays a question, with no edits. Make it a better one',
+    'write out what it is, item by item, each in a line: what it is, where it is if the chat says, and any doubt the chat notes about it',
+    'the request is the whole group: write out every item of the group that is still open, not the example alone',
+    'Use the names, files, terms and decisions already settled there.',
   ])
     expect(sent.system).toContain(said)
+  for (const tried of ['Do not turn that into a limit', 'is a question and not an open idea', 'say for each item what should be true once it is done', 'Set no number of options', 'that thing is an example'])
+    expect(sent.system).not.toContain(tried)
 })

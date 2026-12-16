@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.3" src="https://img.shields.io/badge/version-0.6.3-1d1d1f">
+  <img alt="Version 0.6.4" src="https://img.shields.io/badge/version-0.6.4-1d1d1f">
   <img alt="Proprietary license" src="https://img.shields.io/badge/license-proprietary-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
