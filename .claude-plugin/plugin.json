@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -24,7 +24,7 @@
     "autoSend": {
       "type": "boolean",
       "title": "Send without asking",
-      "description": "Send the improved prompt to Claude straight away, with no approve step.",
+      "description": "Send the improved prompt to Claude straight away, with no approve step. With Claude as the rewriter, it then rereads this chat but not the project's files.",
       "default": false
     },
     "openaiModel": {

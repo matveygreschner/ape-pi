@@ -1,17 +1,76 @@
 import type { EngineInterface, SessionMessage } from 'claude-code'
 
+import { untag } from './chat'
+
 // What Claude is told about the project a prompt is going to. Only Claude gets it: it already works there.
 
 // A folder that holds one of these is the top of a project.
 const MARKS = ['.git', 'package.json', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod', 'Gemfile', 'pom.xml', 'composer.json', 'CLAUDE.md', 'AGENTS.md']
 // The only files that are opened, and how much of each is kept. Every other file is a name in a list.
 const DOCS: readonly (readonly [string, number])[] = [['CLAUDE.md', 6000], ['AGENTS.md', 4000], ['README.md', 3000], ['package.json', 1500], ['pyproject.toml', 1500], ['Cargo.toml', 1000], ['go.mod', 500], ['Makefile', 1000]]
-const SKIPPED = /^(\..*|node_modules|dist|build|out|target|vendor|venv|__pycache__)$/
+// What a rewrite most often gets wrong when it is missing: said out loud, so it is not made up.
+const EXPECTED: readonly (readonly [string, RegExp])[] = [['CLAUDE.md or AGENTS.md', /^(CLAUDE|AGENTS)\.md$/], ['README.md', /^README\.md$/i], ['package file', /^(package\.json|pyproject\.toml|requirements\.txt|Cargo\.toml|go\.mod|Gemfile|pom\.xml|composer\.json|Makefile)$/i]]
+// Not listed: hidden and generated folders, and a name with a line break in it, which would read as lines of its own.
+const SKIPPED = /^(\..*|node_modules|dist|build|out|target|vendor|venv|__pycache__)$|[\u0000-\u001f\u007f]/
 // Folders that are the system's or Claude Code's own, never the project.
-const NOT_A_PROJECT = /^\/(private\/)?(tmp|var)\/|^\/(usr|bin|sbin|etc|opt|dev|System|Library|Applications)\/|\/(\.claude|node_modules|\.git)(\/|$)/
+const NOT_A_PROJECT = /^\/(private\/)?(tmp|var)\/|^\/(usr|bin|sbin|etc|opt|dev|System|Library|Applications)\/|\/(\.claude|node_modules|\.git)(\/|$)/i
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… (cut)` : text)
 const base = (dir: string) => dir.split(/[\\/]/).filter(Boolean).at(-1) ?? dir
+// The home folder, what is above it, and the folders a person keeps their own files in are never a project: a stray package.json in Downloads does not make one. A Mac finds /users/me too.
+const TOO_HIGH = /^\/(Users|home)$|^\/((Users|home)\/[^/]+|root)(\/(Desktop|Documents|Downloads|Library|Pictures|Movies|Music|Public|Applications))?$/i
+// A link is not a path, though it may hold one.
+const URL = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
+// A path, absolute or under ~. In quotes it may hold spaces.
+const PATH = /(?<![\w:/.~])~?(?:\/+[\w.@+-]+)+/g
+const QUOTED = /["'`](~?\/[^"'`\n]+)["'`]/g
+// A path with no slash in front, such as src/app/main.ts. A date or a fraction is not one.
+const RELATIVE = /(?<![\w:/.~@+-])(?=[\d.@+-]*[A-Za-z_])[\w.@+-]+(?:\/[\w.@+-]+)+/g
+const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? []
+const pathsIn = (text: string) => ((plain: string) => [...[...plain.matchAll(QUOTED)].map(m => m[1] ?? ''), ...(plain.replace(QUOTED, ' ').match(PATH) ?? [])])(text.replace(URL, ' '))
+// One spelling for a path: "/Users/me//x" and "/Users/me/x/.." would get past the check for the home folder.
+const whole = (paths: readonly string[], home: string) =>
+  paths
+    .map(path => path.replace(/^~/, home).split('/'))
+    .filter(parts => parts[0] === '' && !parts.includes('.') && !parts.includes('..'))
+    .map(parts => `/${parts.filter(Boolean).join('/')}`.replace(/[./]+$/, ''))
+    .filter(path => path.length > 1 && !NOT_A_PROJECT.test(path))
+// Every text in a tool call's input, with the name of the field it is in.
+const leaves = (value: unknown, key = ''): (readonly [string, string])[] =>
+  typeof value === 'string' ? [[key, value]] : value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => leaves(v, Array.isArray(value) ? key : k)) : []
+// The names whose words stand side by side in what was said: "plughero ad" is plughero-ad. The longest name wins and a word counts once, so "ape pi video" is not ape-pi too.
+const mentioned = (said: readonly string[], names: readonly string[]) => {
+  const taken = new Set<number>()
+
+  return [...names]
+    .sort((a, b) => tokens(b).length - tokens(a).length)
+    .filter(name => {
+      const t = tokens(name)
+      // A short one-word name is too often just a word.
+      if (t.length === 0 || (t.length === 1 && name.length < 4)) return false
+      const at = said.findIndex((_, i) => t.every((w, j) => said[i + j] === w && !taken.has(i + j)))
+      t.forEach((_, j) => at >= 0 && taken.add(at + j))
+
+      return at >= 0
+    })
+}
+// A README's logo and badge lines say nothing about the project.
+const prose = (text: string) => text.split('\n').filter(line => !/^\s*(<[^>]+>\s*)+$|^\s*(\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*)+$/.test(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+// The file names closest to the rough prompt. A word found in few names says more than one found in most, and a file near the top comes before its deeper copies.
+const closest = (files: readonly string[], text: string) => {
+  const words = [...new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])]
+  // EndCard.tsx is "end card" as well as "endcard".
+  const parts = files.map(file => [...tokens(file), ...tokens(file.replace(/([a-z0-9])([A-Z])/g, '$1 $2'))])
+  // "test" is also "tests". Any longer ending is another word: "make" is not Makefile.
+  const has = (part: readonly string[], word: string) => part.some(x => x === word || (word.length > 3 && (x === `${word}s` || x === `${word}es`)))
+  const weight = new Map(words.map(word => [word, Math.log((files.length + 1) / (parts.filter(part => has(part, word)).length + 0.5))] as const))
+
+  return files
+    .map((file, i) => ({ file, score: words.reduce((sum, word) => sum + (has(parts[i] ?? [], word) ? (weight.get(word) ?? 0) : 0), 0) - 0.15 * file.split('/').length }))
+    .filter(x => x.score > 0.5)
+    .sort((a, b) => b.score - a.score)
+    .map(x => x.file)
+}
 // Declared functions, not arrows: Claude Code follows $ past an import into no other kind.
 function list($: EngineInterface, dir: string) {
   return $.fs.list(dir).catch(() => [])
@@ -19,78 +78,99 @@ function list($: EngineInterface, dir: string) {
 
 /** The nearest folder at or above `path` that is a project, never the home folder or anything above it. */
 async function projectOf($: EngineInterface, path: string) {
-  for (let dir = path; dir.split('/').length > 3; dir = dir.slice(0, dir.lastIndexOf('/'))) {
-    if ((await list($, dir)).some(e => MARKS.includes(e.name))) return dir
+  for (let dir = path; ; dir = dir.slice(0, dir.startsWith('/') ? dir.lastIndexOf('/') : Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))) {
+    // On Windows a path is C:\Users\name\project.
+    const flat = dir.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/')
+    if (flat.length < 2 || !flat.startsWith('/') || TOO_HIGH.test(flat)) return ''
+    // A folder that only has a mark's name is no mark, but .git is a folder.
+    if ((await list($, dir)).some(e => MARKS.includes(e.name) && (e.name === '.git' || e.kind !== 'dir'))) return dir
   }
-
-  return ''
 }
 
-/** The projects whose files Claude's latest tool calls named, the most used first. A session can work outside its own folder. */
-async function workedIn($: EngineInterface, rows: readonly SessionMessage[], root: string) {
-  const home = /^\/(Users|home)\/[^/]+/.exec(root)?.[0] ?? '~'
-  const paths = rows
+/** The projects whose files Claude's latest tool calls named: in how many calls, and how much that weighs when a newer call counts for more. A session can work outside its own folder. */
+async function workedIn($: EngineInterface, rows: readonly SessionMessage[], home: string) {
+  // A field that holds a path is taken whole, as it may have spaces in it. A command is searched for paths.
+  const calls = rows
     .flatMap(r => r.toolUses ?? [])
     .slice(-60)
-    .flatMap(use => [...JSON.stringify(use.input ?? {}).matchAll(/(?<![\w:/.~])~?(?:\/[\w.@+-]+){2,}/g)].map(m => m[0].replace(/^~/, home)))
-    .filter(path => path.startsWith('/') && !NOT_A_PROJECT.test(path))
-  const counts = new Map<string, number>()
-  for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1)
-  const uses = new Map<string, number>()
-  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 25)
-  const dirs = await Promise.all(top.map(([path]) => projectOf($, path)))
-  dirs.forEach((dir, i) => dir && uses.set(dir, (uses.get(dir) ?? 0) + (top[i]?.[1] ?? 0)))
+    .reverse()
+    .map(use => leaves(use.input).flatMap(([key, value]) => (/paths?$/.test(key) ? [value] : pathsIn(value))))
+    .map(paths => [...new Set(whole(paths, home))])
+  const paths = [...new Set(calls.flat())].slice(0, 40)
+  const tops = new Map(await Promise.all(paths.map(async path => [path, await projectOf($, path)] as const)))
+  const uses = new Map<string, { calls: number; weight: number }>()
+  // One call counts once for a project, however many of its paths it names: a single `ls` is not work. The chat may have moved on, so the newest call weighs most.
+  calls.forEach((call, i) => {
+    for (const dir of new Set(call.map(path => tops.get(path) ?? ''))) {
+      const u = uses.get(dir) ?? { calls: 0, weight: 0 }
+      if (dir) uses.set(dir, { calls: u.calls + 1, weight: u.weight + 10 / (10 + i) })
+    }
+  })
 
-  return [...uses].sort((a, b) => b[1] - a[1]).map(([dir]) => dir)
+  return uses
 }
 
-// A project's own git settings can name a program to run on a file check: that is switched off.
+// Only names and commit subjects are asked for. `git status` is not run: it opens files to compare them, and can run a program the repository's own settings name.
+// Nothing comes back when git fails or is not there. Git is told never to fetch what a repository lacks.
 function git($: EngineInterface, dir: string, ...args: string[]) {
-  return $.process.run(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', dir, ...args], { timeoutMs: 4_000 }).then(
-    r => (r.exitCode === 0 ? r.stdout.trim() : ''),
-    () => '',
+  return $.process.run(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', '-C', dir, ...args], { timeoutMs: 4_000, env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' } }).then(
+    r => (r.exitCode === 0 ? r.stdout.trim() : undefined),
+    () => undefined,
   )
 }
 
-/** The project's file names. Outside git: the folder and one level below it. */
-async function filesOf($: EngineInterface, dir: string) {
-  const tracked = await git($, dir, 'ls-files', '--cached', '--others', '--exclude-standard')
-  if (tracked) return tracked.split('\n')
-  const entries = (await list($, dir)).filter(e => !SKIPPED.test(e.name))
-  const inner = await Promise.all(
-    entries.map(async e => (e.kind === 'dir' ? (await list($, `${dir}/${e.name}`)).filter(x => !SKIPPED.test(x.name)).slice(0, 12).map(x => `${e.name}/${x.name}`) : [e.name])),
-  )
+/** The project's file names. Outside git: the folder and two levels below it. */
+async function filesOf($: EngineInterface, dir: string, hasGit: boolean) {
+  const tracked = hasGit ? await git($, dir, 'ls-files', '--cached', '--others', '--exclude-standard') : undefined
+  // What git answers stands, even when it is nothing: walking the folder would list the files it ignores.
+  // Git puts a name with a line break, a tab or a quote in it between quotes: those are not listed.
+  if (tracked !== undefined) return tracked ? tracked.split('\n').filter(name => !name.startsWith('"')) : []
+  const names: string[] = []
+  let folders = ['']
+  for (let depth = 0; depth < 3 && folders.length > 0; depth++) {
+    const found = (await Promise.all(folders.map(async at => (await list($, `${dir}${at && '/'}${at}`)).filter(e => !SKIPPED.test(e.name)).slice(0, 300).map(e => ({ name: `${at}${at && '/'}${e.name}`, isDir: e.kind === 'dir' })))))
+      .flat()
+    names.push(...found.filter(e => !e.isDir).map(e => e.name))
+    folders = found.filter(e => e.isDir).map(e => e.name).slice(0, 60)
+  }
 
-  return inner.flat()
+  return names
 }
 
-async function describe($: EngineInterface, dir: string, why: string, words: readonly string[], isMain: boolean) {
+async function describe($: EngineInterface, dir: string, why: string, text: string, isMain: boolean) {
   const here = await list($, dir)
   const share = isMain ? 1 : 0.4
-  const [docs, files, commits, changed] = await Promise.all([
+  // Only a folder with its own .git is asked: git would answer for a repository above it.
+  const hasGit = here.some(e => e.name === '.git')
+  // A plain file only: a link could lead to any file on the computer. A README is read however its name is spelled.
+  const plain = (name: string) => here.find(e => e.kind === 'file' && (e.name === name || (name === 'README.md' && e.name.toLowerCase() === 'readme.md')))?.name
+  const [docs, files, commits] = await Promise.all([
     Promise.all(
       DOCS.map(async ([name, max]) => {
-        // A plain file only: a link could lead to any file on the computer.
-        if (!here.some(e => e.name === name && e.kind === 'file')) return ''
-        const text = (await $.fs.read(`${dir}/${name}`).catch(() => '')).trim()
+        const real = plain(name)
+        // AGENTS.md is read where there is no CLAUDE.md.
+        if (!real || (name === 'AGENTS.md' && plain('CLAUDE.md'))) return ''
+        const read = (await $.fs.read(`${dir}/${real}`).catch(() => '')).trim()
+        const said = name === 'README.md' ? prose(read) : read
 
-        return text && `${name}:\n${cut(text, max * share)}`
+        return said && `${real}:\n${cut(said, max * share)}`
       }),
     ),
-    filesOf($, dir),
-    git($, dir, 'log', '-8', '--no-show-signature', '--format=%s'),
-    git($, dir, 'status', '--short'),
+    filesOf($, dir, hasGit),
+    hasGit ? git($, dir, 'log', '-8', '--no-show-signature', '--no-mailmap', '--format=%s') : undefined,
   ])
-  const hits = files.filter(f => words.some(w => f.toLowerCase().includes(w))).slice(0, 40)
-  const rest = files.filter(f => !hits.includes(f)).sort((a, b) => a.split('/').length - b.split('/').length)
+  const named = files.filter(f => !/(^|\/)(~\$|\.DS_Store$)/.test(f))
+  const hits = closest(named, text).slice(0, 15)
+  const rest = named.filter(f => !hits.includes(f)).sort((a, b) => a.split('/').length - b.split('/').length)
   const shown = rest.slice(0, 150 * share)
+  const missing = EXPECTED.filter(([, name]) => !here.some(e => name.test(e.name))).map(([what]) => what)
 
   return [
     `Project ${base(dir)}, at ${dir} (${why})`,
+    missing.length > 0 && `The top folder of this project has no ${missing.join(', no ')}.`,
     ...docs,
     commits && `Latest commits:\n${cut(commits, 800)}`,
-    changed && `Changed and not committed:\n${cut(changed, 800)}`,
-    hits.length > 0 && `Files whose names match the rough prompt:\n${hits.join('\n')}`,
+    hits.length > 0 && `Files whose names match the rough prompt, closest first:\n${hits.join('\n')}`,
     shown.length > 0 && `${hits.length > 0 ? 'Other files' : 'Files'}:\n${shown.join('\n')}${rest.length > shown.length ? `\n(${rest.length - shown.length} more)` : ''}`,
   ]
     .filter(Boolean)
@@ -99,17 +179,35 @@ async function describe($: EngineInterface, dir: string, why: string, words: rea
 
 /** What Claude is told about where `text` is going, and the names of those projects for the row. Empty when nothing can be read. */
 export async function projectBrief($: EngineInterface, rows: readonly SessionMessage[], text: string) {
-  const root = (await $.session.root().catch(() => '')).replace(/(.)\/$/, '$1')
+  const root = (await $.session.root().catch(() => '')).replace(/(.)[\\/]$/, '$1')
   if (!root) return { brief: '', names: [] as string[] }
-  const said = text.toLowerCase()
-  const words = [...new Set(said.match(/[a-z0-9_-]{4,}/g) ?? [])]
-  const named = (await list($, root)).filter(e => e.kind === 'dir' && e.name.length > 3 && !SKIPPED.test(e.name) && words.includes(e.name.toLowerCase())).map(e => `${root}/${e.name}`)
-  const worked = await workedIn($, rows, root)
-  const others = [...new Set([...named, ...worked])].filter(dir => dir !== root)
-  // The session's folder leads when the work is there; the project worked in or named leads otherwise.
-  const places = named.length === 0 && (worked.length === 0 || worked[0] === root) ? [root, ...others.slice(0, 1)] : [...others.slice(0, 2), root]
-  const why = (dir: string) => (named.includes(dir) ? 'named in the rough prompt' : dir === root ? 'the folder this session runs in' : 'this chat has been working here')
-  const parts = await Promise.all(places.map((dir, i) => describe($, dir, why(dir), words, i === 0)))
+  const home = /^\/(Users|home)\/[^/]+/.exec(root)?.[0] ?? '~'
+  const uses = await workedIn($, rows, home)
+  const worked = [...uses].sort((a, b) => b[1].weight - a[1].weight).map(([dir]) => dir)
+  const weight = (dir: string) => uses.get(dir)?.weight ?? 0
+  // The session's folder counts only when it is a project, or inside one.
+  const own = await projectOf($, root)
+  // A project is named by a path, or by the name of one this chat works in or one under the session's folder.
+  const top = await list($, root)
+  const inside = top.filter(e => e.kind === 'dir' && !SKIPPED.test(e.name)).map(e => `${root}/${e.name}`)
+  const known = new Map([own, ...inside, ...worked].filter(Boolean).map(dir => [base(dir).toLowerCase(), dir] as const))
+  // A path is not words: it is cut out, and the words on either side of the cut do not join up into a name.
+  const bare = text.replace(QUOTED, '\0').replace(PATH, '\0')
+  // A path with no slash in front is read from the session's folder, when it starts with something that is there.
+  const local = (bare.match(RELATIVE) ?? []).filter(path => top.some(e => e.name === path.split('/')[0])).map(path => `${root}/${path}`)
+  const said = bare.replace(RELATIVE, '\0').split('\0').flatMap(part => [...tokens(part), ''])
+  // A folder is a project only with a mark of its own: "private" and "strategy" are also just words.
+  const real = await Promise.all([...known].filter(([name]) => mentioned(said, [name]).length > 0).map(async ([name, dir]) => ((await projectOf($, dir)) === dir ? name : '')))
+  const byPath = await Promise.all(whole([...pathsIn(text), ...local], home).map(path => projectOf($, path)))
+  const named = [...new Set([...byPath, ...mentioned(said, real.filter(Boolean)).map(name => known.get(name) ?? '')])].filter(Boolean)
+  // With no project named: where the work is, then the session's own project, then a second one with real work in it.
+  // One tool call is a glance, not work: such a project leads only when there is nothing else.
+  const steady = worked.filter(dir => (uses.get(dir)?.calls ?? 0) >= 2)
+  const lead = steady[0] || own || worked[0] || ''
+  const second = steady.find(dir => dir !== lead && weight(dir) >= weight(lead) / 4)
+  const places = (named.length > 0 ? named : [...new Set([lead, own, second ?? ''])].filter(Boolean)).slice(0, 2)
+  const why = (dir: string) => (named.includes(dir) ? 'named in the rough prompt' : dir === own ? 'this session runs in it' : 'this chat has been working here')
+  const parts = await Promise.all(places.map((dir, i) => describe($, dir, why(dir), text, i === 0 || named.includes(dir))))
 
-  return { brief: parts.join('\n\n---\n\n').replace(/<\/?(project|chat)>/gi, ''), names: places.map(base) }
+  return { brief: untag(parts.join('\n\n---\n\n')), names: places.map(base) }
 }
