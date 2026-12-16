@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.5.0" src="https://img.shields.io/badge/version-0.5.0-1d1d1f">
+  <img alt="Version 0.5.1" src="https://img.shields.io/badge/version-0.5.1-1d1d1f">
   <img alt="Proprietary license" src="https://img.shields.io/badge/license-proprietary-1d1d1f">
   <img alt="17 AIs" src="https://img.shields.io/badge/AIs-17-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -73,15 +73,15 @@ The other AI is told how Claude Code works and rewrites your prompt the way an e
 
 With **Claude** picked, the rewrite is made for the project it is going to. Claude reads that project's `CLAUDE.md`, `AGENTS.md`, README and package file, its latest commits and its file names, so the rewrite can name your real files, tests and commands. It picks the project your prompt names, then the ones this chat has been working in, then the folder the session runs in, and the row says what it used: **Claude used: this chat, my-app**.
 
-The rewrite also fits this chat: Claude rereads the newest messages, so "that bug" or "do the same for the others" becomes the bug or the others you actually discussed, and work already done is not asked for again. The other AIs see only your prompt, never the chat or the project. Once a chat is five prompts in, the row says so when another AI is picked, with a **Use Claude** button and a **Hide** button.
+The rewrite also fits this chat: Claude rereads the newest messages and any older part that matches your prompt, so "that bug" or "do the same for the others" becomes the bug or the others you actually discussed, and work already done is not asked for again. The other AIs see only your prompt, never the chat or the project. Once a chat is five prompts in, the row says so when another AI is picked, with a **Use Claude** button and a **Hide** button.
 
 ## What goes to Claude as typed, with no wait
 
-Short prompts (under 5 words by default), slash commands, `!` and `#` lines, prompts with attachments or `@file` mentions, and any prompt typed while another one is being held.
+Short prompts (under 5 words by default; in Chinese and Japanese, two characters count as one word), slash commands, `!` and `#` lines, prompts with attachments or `@file` mentions, and any prompt typed while another one is being held.
 
 ## What leaves your machine
 
-Your prompt text goes to the AI you picked, and nowhere else: no files and no conversation history to any AI but Claude. Anything you type in a prompt, secrets included, is read by that service. With Claude picked, Claude also rereads the newest part of this chat, its words only (no tool output, about 24,000 characters at most), and the project files named above: no other file is opened, only listed by name. With "Send without asking" on, the project is left out, because a project's files can be a stranger's and nobody would read the rewrite first. With Claude or Off selected, nothing goes to anyone new. Codex runs outside your project folder, in its read-only sandbox, with its shell and web search tools off.
+Your prompt text goes to the AI you picked, and nowhere else: no files and no conversation history to any AI but Claude. Anything you type in a prompt, secrets included, is read by that service. With Claude picked, Claude also rereads the newest part of this chat and older parts that match your prompt, its words only (no tool output, about 30,000 characters at most), and the project files named above: no other file is opened, only listed by name. With "Send without asking" on, the project is left out, because a project's files can be a stranger's and nobody would read the rewrite first. With Claude or Off selected, nothing goes to anyone new. Codex runs outside your project folder, in its read-only sandbox, with its shell and web search tools off.
 
 What comes back is treated as untrusted text. Characters you cannot see, which could hide instructions from you, are taken out. A rewrite that starts like a command (`/`, `!`, `#`), or is far longer than a rewrite needs, is refused. You see the rewrite before it is sent, unless you turn on "Send without asking"; that setting never applies to Custom, Ollama or LM Studio, whose answers always wait for you.
 

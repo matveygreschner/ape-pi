@@ -1196,3 +1196,108 @@ test('project files are not read for another AI, nor when the rewrite is sent un
   expect(sent.prompt).toBe(ROUGH)
   expect([opened, gits, r.entered.length]).toEqual([[], [], 2])
 })
+
+// ---- Small issues from the review.
+
+test('Chinese and Japanese prompts are improved, and short replies still go as typed', { options: {} }, async ($, on) => {
+  rig(on, {})
+  asked(on)
+  await $.session.start(START)
+  for (const text of ['好的,继续', 'はい、お願いします', '二番目のをやって', '修复 bug']) {
+    expect((await $.prompt.submit(typed(text))).text).toBe(text)
+  }
+  for (const text of ['修复登录页面上的错误', 'ログインページのバグを直してください', '请修复 login 页面的错误,然后运行 test']) {
+    expect([text, (await $.prompt.submit(typed(text))).drop !== undefined]).toEqual([text, true])
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'discard' })
+    await ui.unmount()
+  }
+})
+
+for (const [rewrite, edited, other] of [
+  ['Find why the login page fails, fix the cause and run the tests.', 'Find why the login page fails and fix it. Leave the styles alone.', 'write a changelog entry about yesterday instead please'],
+  ['找出登录页面出错的原因并修复,然后运行测试。', '找出登录页面出错的原因并修复,不要改样式。', '给昨天的更新写一份简短的中文说明文档'],
+] as const) {
+  test(`after Edit, only the edited rewrite skips Ape-PI: ${edited}`, { options: {} }, async ($, on) => {
+    rig(on, { provider: 'groq', keys: { groq: 'g' } })
+    on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : reply(rewrite)) as never)
+    const edit = async () => {
+      await $.prompt.submit(typed(ROUGH))
+      const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      await ui.press({ key: 'edit' })
+      await ui.unmount()
+    }
+    await $.session.start(START)
+    await edit()
+    expect((await $.prompt.submit(typed(edited))).text).toBe(edited)
+    await edit()
+    expect((await $.prompt.submit(typed(other))).drop).toBeDefined()
+  })
+}
+
+test('a rewrite Claude did not take stays in view beside its Send button', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  r.isOpen = false
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : reply('Better prompt')) as never)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'send' })
+  await ui.unmount()
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await texts(ui, /Claude did not take it/)).toBeDefined()
+  expect(await texts(ui, /^Better prompt$/)).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'send' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a Codex sign-in check that cannot run offers Connect, not an endless "Checking"', { options: {} }, async ($, on) => {
+  rig(on, { provider: 'codex' })
+  on('process.run', (_, e) => {
+    if (e.argv[1] === 'login') throw new Error('timed out')
+
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await texts(ui, /Checking Codex/)).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'connect' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a local service uses the first model it lists, not the first by name', { options: {} }, async ($, on) => {
+  rig(on, { provider: 'ollama' })
+  const used: string[] = []
+  on('http.fetch', (_, e) => {
+    if (e.url.endsWith('/models')) return ok({ data: [{ id: 'qwen', created: 1 }, { id: 'nomic-embed-text', created: 3 }, { id: 'codellama', created: 2 }] }) as never
+    used.push(JSON.parse(String(e.init?.body)).model)
+
+    return reply('Better') as never
+  })
+  await $.session.start(START)
+  await new Promise(r => setTimeout(r, 20))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Select', key: 'model' }))?.props.value).toBe('qwen')
+  await ui.unmount()
+  await $.prompt.submit(typed(ROUGH))
+  expect(used).toEqual(['qwen'])
+})
+
+test('the chat keeps the end of a long message, and brings back older parts that match the prompt', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const review = `Long review. ${'a '.repeat(2500)}\n\n## Smaller issues\n- Chinese and Japanese prompts count as one word.\n- Ollama order.\n\nUNRELATED PART`
+  on('session.messages', () => ({ value: [
+    row('assistant', review),
+    ...Array.from({ length: 30 }, (_, i) => row('assistant', `filler ${i} ${'y'.repeat(1900)}`)),
+    row('assistant', `START ${'z '.repeat(3000)} THE END`),
+  ] }) as never)
+  const sent = asked(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed('fix the original small stuff said earlier, the Chinese and Japanese stuff'))
+  expect(sent.prompt).toContain('- Chinese and Japanese prompts count as one word.')
+  expect(sent.prompt).toContain('## Smaller issues')
+  expect(sent.prompt).not.toContain('UNRELATED PART')
+  expect(sent.prompt).toContain('START')
+  expect(sent.prompt).toContain('THE END')
+  expect(sent.prompt.length).toBeLessThan(34_000)
+})

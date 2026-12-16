@@ -39,6 +39,6 @@ export type View = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'ape-pi': { provider: string; draft: Draft | null; passNext: boolean; setup: Setup; view: View }
+    'ape-pi': { provider: string; draft: Draft | null; passNext: string; setup: Setup; view: View }
   }
 }
