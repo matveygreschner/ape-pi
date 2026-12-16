@@ -2221,6 +2221,8 @@ test('doing nothing when nothing is wrong is no limit; a count of tests nobody t
     'Kind: task\nGoal: g\n\nFind out whether the total is wrong. If the logic is right, make the smallest change and say so.',
     'Kind: task\nGoal: g\n\nFind why the login fails and fix it. Wait for my yes before you change anything.',
     'Kind: task\nGoal: g\n\nFind why the login fails. Keep the fix to that path.',
+    'Kind: task\nGoal: g\n\nFind why the login fails and fix it. Keep the changes in auth.ts.',
+    'Kind: task\nGoal: g\n\nFind why the login fails and fix it. Keep the change in line with how the other pages sign in.',
     'Kind: question\nGoal: g\n\nHow does the login work? Answer with file references, and do not change any files. Do not open .env or other files.',
     'Kind: question\nGoal: g\n\nHow does the login work? Do not open the settings file.',
   ])
@@ -2263,6 +2265,9 @@ test('doing nothing when nothing is wrong is no limit; a count of tests nobody t
   expect(await check('fix the login bug, but wait for my yes before you change anything')).toBeUndefined()
   // How far a fix may reach is a size too.
   expect(await check(ROUGH)).toBe('Check before sending. A limit you did not type: "Keep the fix to that path."')
+  expect(await check(ROUGH)).toBe('Check before sending. A limit you did not type: "Keep the changes in auth.ts."')
+  // "In line with" asks for a match with the project, and narrows nothing.
+  expect(await check(ROUGH)).toBeUndefined()
   // A question may say that nothing is to change, and may not shut files the person did not shut here. One they did shut is theirs.
   expect(await check('how does the login work')).toBe('Check before sending. A limit you did not type: "Do not open .env or other files."')
   expect(await check('how does the login work, without looking at the settings file')).toBeUndefined()

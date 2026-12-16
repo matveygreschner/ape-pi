@@ -328,7 +328,7 @@ const holds = (all: string, t: string) => {
 // What a rewrite most often adds that nobody asked for is a limit on what Claude may do. Each pattern is one way of saying one.
 // A short list on purpose: "only" and "never" are in most honest prompts, and a line that shows on most rows is not read.
 // Each is looked for in one sentence at a time, so a file name with a dot in it ("keep package.json unchanged") does not end the search.
-const SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:to|inside|within)\b/i
+const SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:(?:to|inside|within)\b|in `?[\w/-]*\w\.\w)/i
 const KEPT = /\bkeep\b[^\n]{0,60}\b(?:unchanged|intact|untouched|as (?:it is|they are|is))\b/i
 const HELD = /\bwait for (?:my|a|the) (?:yes|go-ahead|approval|ok|okay|confirmation)\b/i
 const BARRED = /\b(?:don['’]t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete)\b/i
