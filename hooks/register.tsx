@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PluginOptions, Register } from 'claude-code'
+import type { EngineInterface, PluginOptions, Register, SessionMessage } from 'claude-code'
 
 import type { Draft, Setup, View } from '../types'
 import { chatFor, countWords, isAbout, pointsBack } from './chat'
+import { clip, judge, parts } from './criteria'
 import { LOGO } from './logo'
 import { projectBrief } from './project'
 
@@ -14,6 +15,9 @@ const draft = atom({ plugin: 'ape-pi', key: 'draft' } as const, null)
 const passNext = atom({ plugin: 'ape-pi', key: 'passNext' } as const, '')
 const setup = atom({ plugin: 'ape-pi', key: 'setup' } as const, { codex: '', keyed: [], connecting: '', link: '', problem: '', isNaming: false, models: [] })
 const view = atom({ plugin: 'ape-pi', key: 'view' } as const, { isMini: false, isSolo: false })
+// Cancelled prompts that found the chat box busy and the row taken by a newer prompt. Each is offered back in the row as soon as the row is free.
+// No cap: an entry is made only by a person pressing Cancel, and dropping one would lose what they typed.
+const aside = atom({ plugin: 'ape-pi', key: 'aside' } as const, [])
 
 // Keys from the row's Connect steps, read from $.store at session start. Never put in session state.
 const saved: Record<string, string> = {}
@@ -37,6 +41,8 @@ const STYLES: Record<string, string> = {
   ask: "\n\nFor this prompt, whatever its kind: do not rewrite the task. Rewrite it so Claude's first step is to ask the person up to five questions, one at a time, about what only they can know and Claude cannot read in the project, each a short choice with the answer Claude would pick, and to change nothing until they answer. The Kind and Goal lines still come first.",
 }
 // The row's Push further button: the same prompt again, taken as far as it will go.
+/** What a style adds to the instructions. Only a style of the list adds anything: "constructor" names something every object has, and that is no instruction. */
+export const styleNote = (style: string) => (Object.hasOwn(STYLES, style) ? STYLES[style] : '')
 const PUSH = `
 
 The person has asked for a bolder version of this prompt. Go beyond a careful rewrite: set a higher bar, and name the directions a specialist in this field would raise that the person has not thought of. Write it the way an open idea is written, whatever its kind, with one exception: a question stays a question, pushed to a deeper and wider answer, with nothing changed in the project. Up to 300 words this time. The rules hold as before: every fact kept, nothing invented, and what you add stays a direction to weigh.`
@@ -121,12 +127,13 @@ You are told about the project this prompt is going to this time, between <proje
 /** One AI reached over the OpenAI chat format. `how` is what Connect asks the person for. */
 type Api = { name: string; url: string; key: string; model: string; how: 'key' | 'code' | 'none'; link: string; steps: string; note?: string; listed?: RegExp; free?: string }
 
-const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… (${text.length - max} more characters)` : text)
 // Text from another service is drawn in the row: no control characters, and none that reorder or hide what is read.
 // Everything Unicode says is drawn as nothing goes too, so nothing unseen is approved: only the emoji mark (FE0F) stays.
 const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufff9-\ufffb]|(?!\ufe0f)\p{Default_Ignorable_Code_Point}/gu, '').trim()
+// A text from outside (a setting, a stored value, a service's answer), made safe to draw. Anything else is no text.
+const str = (v: unknown) => (typeof v === 'string' ? clean(v) : '')
 /** A failed call. `isKey` marks the one failure that means the key itself is bad. */
+// One of the plugin's own sentences, which is said whole. Any other error text is the host's or a service's, and `start` cuts it like all borrowed text.
 const failure = (message: string, isKey = false) => Object.assign(new Error(message), { isKey })
 // A model id as a service lists it, or nothing when it is not a chat model or not a plain id. Gemini lists "models/<id>".
 const modelId = (m: unknown) => {
@@ -137,6 +144,11 @@ const modelId = (m: unknown) => {
 // A request with a key stops at a redirect (Claude Code 2.1.332 ignores this, but drops the key itself). The list is small, so it gets a short wait.
 const LIST = { timeoutMs: 8_000, redirect: 'manual' } as const
 const CHAT_MS = 45_000
+const CODEX_MS = 90_000
+// The host is told the two limits above and may not keep them. Past this much more, the plugin gives the rewrite up itself and the prompt goes to Claude as typed.
+const OWN_MS = 10_000
+// One line of letters, digits and the few signs keys are made of. A paste with a line break or a space in it is some other text.
+const KEY = /^[\w.~+/=:-]{8,400}$/
 const CHAT = { timeoutMs: CHAT_MS, redirect: 'manual' } as const
 // The address comes from settings for Custom: a key and a prompt go in the clear only to this computer.
 const isSafeUrl = (url: string) => /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//i.test(url)
@@ -226,18 +238,19 @@ export const isWorthImproving = (text: string, o: PluginOptions) => {
 // Found once per load: a missing `codex` is not spawned again for every prompt.
 let codexBin: string | undefined
 
-const findCodex = async ($: EngineInterface) => {
+async function findCodex($: EngineInterface) {
   for (const bin of ['codex', CODEX_IN_CHATGPT_APP]) {
-    const isThere = await $.process.run([bin, '--version']).then(
+    // Started in a fixed folder, never the session's: a program named codex inside a project is not this one.
+    const isThere = await $.process.run([bin, '--version'], { cwd: '/' }).then(
       r => r.exitCode === 0,
       () => false,
     )
     if (isThere) return bin
   }
-  throw new Error('Codex was not found.')
+  throw failure('Codex was not found.')
 }
 
-const askCodex = async ($: EngineInterface, system: string, text: string) => {
+async function askCodex($: EngineInterface, system: string, text: string) {
   codexBin ??= await findCodex($)
   // No shell or web tools, none of the person's Codex plugins, and not their project folder: it gets the prompt text only.
   const done = await $.process.run(
@@ -246,9 +259,11 @@ const askCodex = async ($: EngineInterface, system: string, text: string) => {
       '--ignore-user-config', '--ignore-rules', '--disable', 'shell_tool', '--disable', 'unified_exec',
       '--disable', 'view_image', '--disable', 'apps', '-c', 'web_search="disabled"', '-',
     ],
-    { cwd: '/', stdin: `${system}\n\nThe prompt:\n\n${text}`, timeoutMs: 90_000 },
+    { cwd: '/', stdin: `${system}\n\nThe prompt:\n\n${text}`, timeoutMs: CODEX_MS },
   )
-  if (done.exitCode !== 0) throw new Error(`Codex stopped with exit code ${done.exitCode}. Pick Codex in the dropdown again to check its sign-in.`)
+  if (done.exitCode !== 0) throw failure(`Codex stopped with exit code ${done.exitCode}. Pick Codex in the dropdown again to check its sign-in.`)
+  // The host keeps only so much of what a program prints. Half an answer is not a rewrite.
+  if (done.isStdoutTruncated) throw failure('Codex: the answer was cut off, so it was not used.')
 
   return done.stdout
 }
@@ -256,18 +271,19 @@ const askCodex = async ($: EngineInterface, system: string, text: string) => {
 // The session's own Claude: nothing to connect, and no other company sees the prompt. It alone gets the chat and the project, which it already has.
 // A project's files can be a stranger's, so they are left out when nobody will read the rewrite before it is sent.
 /** `work`, or `late` once `ms` have passed. The host is told its own time limits, and may not keep them: this one is the plugin's own. The work itself cannot be stopped: its answer is dropped. */
-const within = <T,>($: EngineInterface, ms: number, work: Promise<T>, late: T) =>
-  new Promise<T>((resolve, reject) => {
+function within<T>($: EngineInterface, ms: number, work: Promise<T>, late: T) {
+  return new Promise<T>((resolve, reject) => {
     const timer = $.clock.after(ms, () => resolve(late))
     void work.then(resolve, reject).finally(() => timer.cancel())
   })
+}
 // Reading a project took 20 to 60 milliseconds when measured. A slow disk or a huge repository does not hold the prompt: the rewrite is made without the project, and the row says so.
 const BRIEF_MS = 1_500
 const NO_BRIEF = { brief: '', names: ['no project, as reading it took too long'] }
 
-const askClaude = async ($: EngineInterface, system: string, text: string, isRead: boolean, model = 'haiku', ifChat = '') => {
+async function askClaude($: EngineInterface, system: string, text: string, isRead: boolean, model = 'haiku', ifChat = '', given?: readonly SessionMessage[]) {
   const maxTokens = 8000
-  const read = await $.session.messages({ last: 400 }).catch(() => [])
+  const read = given ?? (await $.session.messages({ last: 400 }).catch(() => []))
   const rows = Array.isArray(read) ? read : []
   const chat = chatFor(rows, text)
   const { brief, names: projects } = isRead ? await within($, BRIEF_MS, projectBrief($, rows, text), NO_BRIEF) : { brief: '', names: [] }
@@ -277,9 +293,10 @@ const askClaude = async ($: EngineInterface, system: string, text: string, isRea
   const r = await $.model.complete({ model, system: system + (brief && WITH_PROJECT) + (chat && WITH_CHAT + ifChat), prompt, maxTokens, timeoutMs: CHAT_MS })
   if (!r.isAnswered) throw new Error(`Claude did not answer (${r.reason}).`)
   // Nothing in the reply says it was cut off: reaching the cap is the only sign.
-  if (r.usage.output_tokens >= maxTokens) throw new Error('The rewrite was too long and may be cut off, so it was not used.')
+  if (r.usage.output_tokens >= maxTokens) throw failure('The rewrite was too long and may be cut off, so it was not used.')
 
-  return { text: r.text, shown: prompt, saw: [chat && 'this chat', ...projects, !isRead && 'no project, as Send without asking is on'].filter(Boolean).join(', ') }
+  // A folder can be named anything, and the row draws no control character.
+  return { text: r.text, shown: prompt, saw: [chat && 'this chat', ...projects.map(clean), !isRead && 'no project, as Send without asking is on'].filter(Boolean).join(', ') }
 }
 
 // The rewriter says how it read the prompt in two lines before the rewrite. They are shown in the row and never sent. A reply without them is all rewrite.
@@ -317,80 +334,6 @@ const head = (reply: string) => {
 
   return { kind: isKind ? kind : '', goal: clip(goal, 240), answer }
 }
-// What reads as a command, a file or a link: text in backticks with a space or a slash in it, a path with a folder in it that ends in a file name, an address.
-// A file named with no folder (README.md) is a common word and is not looked at.
-const HARD = /`[^`\n]{1,200}`|(?<![\w/.@~-])\/?(?:[\w.@~-]+\/)+[\w.@-]*\w\.[A-Za-z]\w{0,5}\b|\bhttps?:\/\/[^\s)>\]]+/g
-const hard = (text: string) => [
-  ...new Set(
-    (text.match(HARD) ?? [])
-      .filter(t => !t.startsWith('`') || /[ /]/.test(t))
-      .map(t => t.replace(/`/g, '').replace(/^\.\//, '').replace(/[.,;:]+$/, '').trim())
-      .filter(Boolean),
-  ),
-]
-// "src/app.ts" is not shown by "src/app.tsx", nor "deploy" by "redeploy". A folder written with its slash ("tests/") is shown by any file under it, and not by "src/tests/".
-const holds = (all: string, t: string) => {
-  for (let i = all.indexOf(t); i >= 0; i = all.indexOf(t, i + 1)) if (!(t.endsWith('/') ? /[\w/-]/ : /\w/).test(all[i - 1] ?? '') && (t.endsWith('/') || !/\w/.test(all[i + t.length] ?? ''))) return true
-
-  return false
-}
-// What a rewrite most often adds that nobody asked for is a limit on what Claude may do. Each pattern is one way of saying one.
-// A short list on purpose: "only" and "never" are in most honest prompts, and a line that shows on most rows is not read.
-// Each is looked for in one sentence at a time, so a file name with a dot in it ("keep package.json unchanged") does not end the search.
-const SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:(?:to|inside|within)\b|in `?[\w/-]*\w\.\w)/i
-const KEPT = /\bkeep\b[^\n]{0,60}\b(?:unchanged|intact|untouched|as (?:it is|they are|is))\b/i
-const HELD = /\bwait for (?:my|a|the) (?:yes|go-ahead|approval|ok|okay|confirmation)\b/i
-const BARRED = /\b(?:don['’]t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete)\b/i
-const LEFT = /\bleave\b[^\n]{0,60}\b(?:alone|unchanged|untouched|as (?:it is|they are|is))\b/i
-// Files Claude may not open: the one limit that a question, or the "ask" style, is never told to set, so it is looked for in every rewrite.
-// It comes from a rule the person gave for earlier work in the chat, which Claude can see there and which is not part of this prompt.
-const SHUT = /\b(?:don['’]t|do not|never) (?:open|read)\b/i
-// A prompt that sets a limit itself ("just the cancel one", "leave the rest", "skip the others", "don't touch the styles") has it written out as "don't touch the others" or "keep the styles unchanged": that one is theirs.
-// Were it called an added limit, the mend would take the person's own limit out of the rewrite.
-// "skip", "ignore", "except" and "hold off" set a limit too ("skip tests for now", "everything except the header"), unless the word is a name: "a", "an", "the", a quote mark or a slash stands right before it ("a skip button", "the Skip for now link", "try/except").
-// The price, taken knowingly: a prompt that says what the program does ("users can skip onboarding", "a python except clause") counts as setting a limit, and the check stays quiet for it. That is the lesser mistake of the two.
-const OWN = /\b(?:only|just|leave|rest|nothing else|don['’]t|do not|never|keep|without)\b|(?<!\b(?:an?|the)\s+|["'“”‘’`\/])\b(?:skip|ignore|hold\s+off|except)\b/i
-// A person who asked for a small fix themselves ("tiny fix, nothing big") set that size.
-const SMALL = /\b(?:small|smallest|tiny|minimal|minimum|little)\b/i
-// "If the logic is right, say so and do not change the code" narrows nothing: it is what checking a suspicion means. "If the fix is right, do not touch any other file" does narrow.
-const IDLE = /^[\s\d.)-]*(?:if|when)\b(?:[^.\n]|\.(?=\w)){0,80}?\b(?:nothing|right|correct|fine|not (?:wrong|broken|a bug)|no (?:bug|fault|problem|error))\b(?![^\n]*\b(?:other|else|rest)\b)/i
-const parts = (said: string) => said.split(/(?<=[.!?])\s+|\n+/).map(part => part.trim()).filter(Boolean)
-const limitsIn = (typed: string, answer: string, isAll: boolean) =>
-  parts(answer)
-    .filter(said =>
-      [...(OWN.test(typed) ? [] : [SHUT]), ...(isAll ? [...(SMALL.test(typed) ? [] : [SIZED]), HELD, ...(OWN.test(typed) ? [] : [LEFT, KEPT, ...(IDLE.test(said) ? [] : [BARRED])])] : [])].some(
-        limit => limit.test(said) && !limit.test(typed),
-      ),
-    )
-    .slice(0, 2)
-    .map(said => `"${clip(said, 120)}"`)
-
-/** A rewrite may name a command, file or link only if the rewriter was shown it, may not lose one the person typed, and may not set a limit the person did not. What breaks that is said in the row, in one line, with how many things it names. */
-const doubtOf = (typed: string, shown: string, answer: string, isLimited: boolean) => {
-  // A command counts as shown when each of its words is: `npm run studio` comes from a script named "studio".
-  const RUNNERS = /^(npm|npx|pnpm|yarn|bun|run|make|git|python3?|pip|node|cargo|go|sh|bash|cd|ls)$/
-  const notIn = (text: string) => {
-    const all = text.toLowerCase().replace(/(^|[\s`'"(])\.\//g, '$1')
-
-    return (t: string) => !holds(all, t.toLowerCase()) && t.split(/\s+/).some(word => /[a-z0-9]/i.test(word) && !RUNNERS.test(word) && !holds(all, word.toLowerCase()))
-  }
-  const added = hard(answer).filter(notIn(shown)).slice(0, 4)
-  const lost = hard(typed).filter(notIn(answer)).slice(0, 4)
-  const limits = limitsIn(typed, answer, isLimited)
-  // How many tests there are is copied from an earlier message more often than any other number, and is old by then.
-  const counts = (answer.match(/\b\d{2,} (?:existing |passing |current )?tests\b/gi) ?? []).filter(count => !new RegExp(`\\b${parseInt(count, 10)}\\b`).test(typed)).slice(0, 2)
-  const line = [
-    added.length > 0 && `Not in your prompt or anything the AI was shown: ${added.join(', ')}.`,
-    lost.length > 0 && `Left out: ${lost.join(', ')}.`,
-    limits.length > 0 && `A limit you did not type: ${limits.join(' and ')}`,
-    counts.length > 0 && `A count you did not type, which may be old: ${counts.join(', ')}.`,
-  ]
-    .filter(Boolean)
-    .join(' ')
-
-  return { line, named: added.length + lost.length + limits.length + counts.length }
-}
-
 const json = (text: string) => {
   try {
     const body = JSON.parse(text)
@@ -401,7 +344,7 @@ const json = (text: string) => {
   }
 }
 
-const askApi = async ($: EngineInterface, api: Api, system: string, text: string, listed = '', timeoutMs = CHAT_MS) => {
+async function askApi($: EngineInterface, api: Api, system: string, text: string, listed = '', timeoutMs = CHAT_MS) {
   if (!isSafeUrl(api.url)) {
     throw failure(`${api.name}: the address must start with https, unless it is on this computer.`)
   }
@@ -437,8 +380,10 @@ const askApi = async ($: EngineInterface, api: Api, system: string, text: string
   if (!res.ok) {
     // The body is never shown raw: an error page can echo the prompt or part of a key. Services word the reason four ways.
     const raw = str(body?.error?.message) || str(body?.error) || str(body?.message) || str(body?.detail)
-    // A service can echo the key it was sent: it is taken out before anything is shown or kept.
-    const said = clean(clip(api.key.length >= 8 ? raw.split(api.key).join('[key]') : raw, 160))
+    // A service can echo the key it was sent, whole, cut short or in other case. When what would be shown shares a run of the key, only the status is said.
+    const low = raw.slice(0, 200).toLowerCase()
+    const isEchoed = Array.from({ length: Math.max(0, api.key.length - 5) }, (_, i) => api.key.slice(i, i + 6).toLowerCase()).some(run => low.includes(run))
+    const said = isEchoed ? '' : clean(clip(raw, 160))
     // A 403 can also be about the model, the country or the account: it counts against the key only when it says so, or says nothing.
     const isKey = Boolean(api.key) && (res.status === 401 || (res.status === 403 && !raw) || ((res.status === 400 || res.status === 403) && /api.?key/i.test(raw)))
     // Only a 402 says for sure that money is the reason, and then a model that costs nothing is the way on.
@@ -473,38 +418,52 @@ const REPAIR = `A prompt was rewritten for Claude Code, and a check found someth
 - "A count you did not type" is a number of tests that may be copied from earlier. Where it counts the tests that exist today, write "the existing tests" in its place.
 Change nothing else: the same words, order, language and length otherwise. Reply with the mended prompt only, with no Kind or Goal line and no note about what you changed.`
 
-export const improve = async ($: EngineInterface, o: PluginOptions, who: string, text: string, isPush = false) => {
-  const system = INSTRUCTIONS + (isPush ? PUSH : (STYLES[str(o.style)] ?? ''))
+/** What one rewrite waits for: the saved keys, the setup, and the one call. A declaration, as `improve` hands it $. */
+async function ask($: EngineInterface, o: PluginOptions, who: string, text: string, system: string, isPush: boolean, rows?: readonly SessionMessage[]) {
   await refresh($, 'keys', saved)
   const api = apis(o)[who]
   if (api && (api.how !== 'none' ? !api.key : Boolean(api.note) && !saved[who])) {
     await update($, setup, s => ({ ...s, keyed: Object.keys(saved) }))
-    throw new Error(`${api.name} was disconnected in another session. Connect it again or pick another AI.`)
+    throw failure(`${api.name} was disconnected in another session. Connect it again or pick another AI.`)
   }
-  if (!api && who !== 'codex' && who !== 'claude') throw new Error(`"${who}" is not set up. Pick another AI in the dropdown.`)
+  if (!api && who !== 'codex' && who !== 'claude') throw failure(`"${who}" is not set up. Pick another AI in the dropdown.`)
   // The model the dropdown shows when none was picked is the one used.
   const listed = api && !api.model ? ((await read($, setup)).models?.[0] ?? '') : ''
   // Pushing further is asked for by hand and is worth a stronger model: it took 7 to 14 seconds when measured, against 2 to 11.
   // The hint that a prompt is a pick goes only where the chat it picks from is shown.
-  const model = isPush ? 'sonnet' : 'haiku'
-  const claude = who === 'claude' ? await askClaude($, system, text, o.autoSend !== true, model, pointsBack(text) ? NARROW : '') : undefined
-  const reply = claude ? claude.text : api ? await askApi($, api, system, text, listed) : await askCodex($, system, text)
-  const by = names(o)[who] ?? who
-  const { kind, goal, answer } = head(clean(reply))
-  if (!answer) throw new Error(`${by} sent back nothing.`)
-  // The rewrite is sent as the person's own words: it may not be a command, nor grow past what a rewrite needs.
-  if (/^[/!#]/.test(answer)) throw new Error(`${by} sent back a command, not a prompt, so it was not used.`)
-  // A bare word may grow into an open idea of some 260 words. An essay is not a rewrite.
-  if (answer.length > text.length * 4 + 4000) throw new Error(`${by} sent back far more than a rewrite, so it was not used.`)
+  const got: { text: string; shown?: string; saw?: string } =
+    who === 'claude' ? await askClaude($, system, text, o.autoSend !== true, isPush ? 'sonnet' : 'haiku', pointsBack(text) ? NARROW : '', rows) : { text: await (api ? askApi($, api, system, text, listed) : askCodex($, system, text)) }
 
-  // A question is told to say that nothing is to be changed, and the "ask" style to wait for answers: those limits are asked for.
-  const check = (said: string) => doubtOf(text, claude?.shown ?? text, said, kind !== 'question' && str(o.style) !== 'ask')
-  const { line: doubt, named } = check(answer)
+  return { ...got, api, listed }
+}
+
+/**
+ * One rewrite, checked: what the row shows and what decides whether it may go unread. `rows` stands in for the chat when given.
+ * It and the helpers it hands $ to are declarations, not arrows: check/probe.ts imports it, and the engine follows $ past an import only into those.
+ */
+export async function improve($: EngineInterface, o: PluginOptions, who: string, text: string, isPush = false, rows?: readonly SessionMessage[]) {
+  const style = str(o.style)
+  const system = INSTRUCTIONS + (isPush ? PUSH : styleNote(style))
+  const by = names(o)[who] ?? who
+  // The plugin's own limit on all a prompt waits for, the reads before the call as much as the call. An answer that comes later is dropped.
+  const got = await within($, (who === 'codex' ? CODEX_MS : CHAT_MS) + OWN_MS, ask($, o, who, text, system, isPush, rows), undefined)
+  if (!got) throw failure(`${by} took too long to answer, so it was not used.`)
+  const { api, listed } = got
+  const { kind, goal, answer } = head(clean(got.text))
+  // Everything the rewrite is checked for is one list, in criteria.ts. `kind` is the rewriter's own word for the prompt.
+  const seen = (said: string) => judge({ typed: text, shown: got.shown ?? text, answer: said, kind, style })
+  const first = seen(answer)
+  const refused = first.find(f => f.does === 'refuse')
+  if (refused) throw failure(`${by} ${refused.says}`)
+  const flags = first.filter(f => f.does === 'flag')
+  // The line is drawn in the row, and may quote what was typed.
+  const doubt = clean(flags.map(f => f.says).join(' '))
+  const named = flags.reduce((sum, f) => sum + f.found.length, 0)
   let mended = ''
   if (doubt) {
     const found = `The rough prompt:\n\n${text}\n\nThe rewrite:\n\n${answer}\n\nWhat the check found:\n\n${doubt}`
     // Mending is one sentence's work, so the quick model does it, also after a push. A reply that reached the cap may be cut off.
-    const again = claude
+    const again = got.shown !== undefined
       ? $.model.complete({ model: 'haiku', system: REPAIR, prompt: found, maxTokens: 8000, timeoutMs: REPAIR_MS }).then(r => (r.isAnswered && !(r.usage.output_tokens >= 8000) ? r.text : ''))
       : api && (api.model || listed)
         ? askApi($, api, REPAIR, found, listed, REPAIR_MS)
@@ -512,18 +471,18 @@ export const improve = async ($: EngineInterface, o: PluginOptions, who: string,
           Promise.resolve('')
     mended = head(clean(await within($, REPAIR_MS, again.catch(() => ''), ''))).answer
   }
-  // A note in place of the prompt ("Fixed."), a command, a mend the check still flags, or one that changed more than what the check named
+  // A note in place of the prompt ("Fixed."), a command, a refusal, a mend the check still flags, or one that changed more than what the check named
   // (a dropped request, an added line of its own) is not the mend asked for.
+  const second = mended ? seen(mended) : []
   const said = parts(answer)
   const now = parts(mended)
-  const isMended =
-    mended.length >= answer.length / 3 &&
-    !/^[/!#]/.test(mended) &&
-    said.filter(part => !now.includes(part)).length <= named &&
-    now.filter(part => !said.includes(part)).length <= named &&
-    !check(mended).line
+  const [was, is] = [new Set(said), new Set(now)]
+  const isMended = mended.length >= answer.length / 3 && said.filter(part => !is.has(part)).length <= named && now.filter(part => !was.has(part)).length <= named && second.every(f => f.does === 'hold')
+  const final = isMended ? second : first
+  // Why this rewrite would not be sent with nobody reading it. Looked at only when "Send without asking" is on.
+  const hold = clean(final.filter(f => f.does === 'hold').map(f => f.says).join('; '))
 
-  return { answer: isMended ? mended : answer, saw: claude?.saw, kind, goal, doubt: isMended ? '' : doubt, mended: isMended ? doubt : '' }
+  return { answer: isMended ? mended : answer, saw: got.saw, kind, goal, doubt: isMended ? '' : doubt, mended: isMended ? doubt : '', hold, fired: final.map(f => f.id) }
 }
 
 const isConnected = (who: string, o: PluginOptions, s: Setup) => {
@@ -537,7 +496,7 @@ const isConnected = (who: string, o: PluginOptions, s: Setup) => {
 const checkCodex = async ($: EngineInterface) => {
   const codex = await findCodex($).then(
     // A check that cannot run counts as signed out, so the row offers Connect.
-    bin => $.process.run([(codexBin = bin), 'login', 'status']).then(r => (r.exitCode === 0 ? 'ok' : 'signedOut') as Setup['codex'], () => 'signedOut' as const),
+    bin => $.process.run([(codexBin = bin), 'login', 'status'], { cwd: '/' }).then(r => (r.exitCode === 0 ? 'ok' : 'signedOut') as Setup['codex'], () => 'signedOut' as const),
     () => 'missing' as const,
   )
   await update($, setup, s => ({ ...s, codex }))
@@ -547,11 +506,13 @@ const checkCodex = async ($: EngineInterface) => {
 
 /** Opens Codex's own sign-in in the browser and waits for it. */
 const connectCodex = async ($: EngineInterface) => {
-  await $.process.run([codexBin ?? 'codex', 'login'], { timeoutMs: 300_000 }).catch(() => undefined)
+  await $.process.run([codexBin ?? 'codex', 'login'], { cwd: '/', timeoutMs: 300_000 }).catch(() => undefined)
   const isIn = (await checkCodex($)) === 'ok'
   $.ui.toast(isIn ? 'Codex is connected.' : 'The Codex sign-in did not finish. Press Connect Codex to try again.')
 }
 
+// The sign-in call swaps a code for a key. It is small, and waits no longer than this.
+const SIGN_IN_MS = 20_000
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
 /** Opens the Connect steps for `who`. A browser sign-in gets a fresh one-time page to send the person to. */
@@ -571,17 +532,25 @@ const finishConnect = async ($: EngineInterface, o: PluginOptions, who: string, 
   if (!api || !pasted.trim()) return
   const fail = (problem: string) => update($, setup, s => ({ ...s, problem }))
   let key = pasted.trim()
+  // Checked before anything is sent: a paste of some other text (a note, two lines, a password) goes to no service and is not saved.
+  if (!KEY.test(key)) return fail(`That does not look like a ${api.how === 'code' ? 'code' : 'key'}: it is one line with no spaces, at least 8 characters long. Copy it again and paste only that.`)
   if (api.how === 'code') {
-    const res = await $.http
-      .fetch('https://openrouter.ai/api/v1/auth/keys', {
-        method: 'POST',
-        redirect: 'manual',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code: key, code_verifier: verifier, code_challenge_method: 'S256' }),
-      })
-      .catch(() => undefined)
+    const res = await within(
+      $,
+      SIGN_IN_MS,
+      $.http
+        .fetch('https://openrouter.ai/api/v1/auth/keys', {
+          method: 'POST',
+          redirect: 'manual',
+          timeoutMs: SIGN_IN_MS,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: key, code_verifier: verifier, code_challenge_method: 'S256' }),
+        })
+        .catch(() => undefined),
+      undefined,
+    )
     key = str(json(res?.text ?? '')?.key)
-    if (!key) {
+    if (!KEY.test(key)) {
       // A code works once and for ten minutes, so a retry needs a new page.
       await openConnect($, o, who)
 
@@ -604,10 +573,15 @@ const finishConnect = async ($: EngineInterface, o: PluginOptions, who: string, 
 }
 
 /** Makes `mine` what is stored now: another session may have saved or removed entries since this one read them. */
-const refresh = async ($: EngineInterface, name: 'keys' | 'models', mine: Record<string, string>) => {
-  const stored = await $.store.get(name)
+// The store is a file on this computer that anything can have written. Only an entry that is a text of the right shape is taken:
+// a key is one line of key characters ("agreed" stands for a yes), and a model is a short name with nothing unseen in it.
+async function refresh($: EngineInterface, name: 'keys' | 'models', mine: Record<string, string>) {
+  const stored: unknown = await $.store.get(name)
   for (const id of Object.keys(mine)) delete mine[id]
-  if (stored && typeof stored === 'object') Object.assign(mine, stored)
+  if (!stored || typeof stored !== 'object') return
+  for (const [id, value] of Object.entries(stored)) {
+    if (typeof value === 'string' && (name === 'keys' ? /^[\w.~+/=:-]{1,400}$/.test(value) : value.length > 0 && value.length <= 200 && value === clean(value))) mine[id] = value
+  }
 }
 
 /** Writes one entry of a stored map. */
@@ -660,19 +634,55 @@ const listModels = async ($: EngineInterface, o: PluginOptions, who: string) => 
 const setModel = async ($: EngineInterface, who: string, value: string) => {
   const api = apis({})[who]
   // With no key, only the models the service gives away answer.
-  if (value.trim() && api?.listed && !api.listed.test(value.trim())) return $.ui.toast(`${api.name} answers here only for its free models: their IDs end in "free".`)
-  await keep($, 'models', chosen, who, value.trim())
+  // Stored as it is read back: nothing unseen in it, and no longer than a name is.
+  const id = clean(value).trim().slice(0, 200)
+  if (id && api?.listed && !api.listed.test(id)) return $.ui.toast(`${api.name} answers here only for its free models: their IDs end in "free".`)
+  await keep($, 'models', chosen, who, id)
   await update($, setup, s => ({ ...s, isNaming: false }))
 }
 
 // Ends the wait of the rewrite under way. The call itself cannot be stopped: its answer is dropped when it comes.
 let stop: (() => void) | undefined
+// Submit hooks still running, each prompt with the draft it started: when the engine gives up on one, that draft alone is let go.
+const under = new Map<string, number>()
+// Drafts whose prompt went to Claude while the row could not be cleared. The row does not offer them again, and Send does nothing for them.
+const sent = new Set<number>()
+/** The draft as the row may offer it: none when its prompt already went to Claude. */
+const live = (d: Draft | null) => (d && sent.has(d.id) ? null : d)
 // The draft goes first, then the wait ends: the held prompt then finds no draft and goes back to the chat box.
-const clear = ($: EngineInterface) => update($, draft, () => null).then(() => stop?.())
+const clear = ($: EngineInterface) =>
+  update($, draft, () => null)
+    .then(() => stop?.())
+    .then(() => offerBack($))
+
+/** A cancelled prompt as the row holds it: the person's words, with Try again, Edit, Send my original and Discard beside them. */
+const kept = async ($: EngineInterface, text: string, error: string): Promise<Draft> => ({ id: await $.clock.now(), status: 'failed', by: await read($, provider), original: text, improved: '', error })
+
+/** Puts the oldest prompt that was set aside into the row, when the row is free. Answers the prompt it put there. */
+const offerBack = async ($: EngineInterface) => {
+  const [text] = await read($, aside)
+  if (text === undefined || (await read($, draft))) return undefined
+  const held = await kept($, text, 'Cancelled earlier. The chat box was busy, so your prompt is kept here.')
+  let isShown = false
+  await update($, draft, now => {
+    isShown = now === null
+
+    return now ?? held
+  })
+  if (isShown) await update($, aside, list => list.filter((_, i) => i > 0))
+
+  return isShown ? text : undefined
+}
+
+/** Lets go of the draft `id` as its prompt goes to Claude: that draft, never a newer one. A row that will not clear must not offer the prompt again. */
+const letGo = ($: EngineInterface, id: number) =>
+  update($, draft, now => (now?.id === id ? null : now))
+    .then(() => offerBack($))
+    .catch(() => void sent.add(id))
 
 /** Runs one rewrite as the held draft. Answers the finished draft, or nothing when it was cancelled meanwhile. */
-const start = async ($: EngineInterface, o: PluginOptions, original: string, isPush = false) => {
-  const id = await $.clock.now()
+const start = async ($: EngineInterface, o: PluginOptions, original: string, isPush = false, at?: number) => {
+  const id = at ?? (await $.clock.now())
   const base = { id, by: await read($, provider), original, improved: '' }
   await update($, draft, (): Draft => ({ ...base, status: 'working' }))
   let done: Draft
@@ -682,16 +692,21 @@ const start = async ($: EngineInterface, o: PluginOptions, original: string, isP
     // Whichever loses the race still settles later, with nobody waiting for it.
     work.catch(() => undefined)
     gone.catch(() => undefined)
-    const { answer, saw, kind, goal, doubt, mended } = await Promise.race([work, gone])
-    done = { ...base, status: 'ready', improved: answer, ...(saw ? { saw } : {}), ...(kind ? { kind } : {}), ...(goal ? { goal } : {}), ...(doubt ? { doubt } : {}), ...(mended ? { mended } : {}), ms: (await $.clock.now()) - id }
+    const { answer, saw, kind, goal, doubt, mended, hold } = await Promise.race([work, gone])
+    done = { ...base, status: 'ready', improved: answer, ...(saw ? { saw } : {}), ...(kind ? { kind } : {}), ...(goal ? { goal } : {}), ...(doubt ? { doubt } : {}), ...(mended ? { mended } : {}), ...(hold ? { hold } : {}), ms: (await $.clock.now()) - id }
   } catch (err) {
-    done = { ...base, status: 'failed', error: err instanceof Error ? err.message : String(err) }
+    const said = clean(err instanceof Error ? err.message : String(err))
+    done = { ...base, status: 'failed', error: (err instanceof Error && 'isKey' in err ? said : clip(said, 160)) || 'The rewrite failed.' }
   }
   let isKept = false
   await update($, draft, now => {
     isKept = now?.id === id && now.status === 'working'
 
     return isKept ? done : now
+    // A row that cannot take the result must not show this rewrite as under way for ever: its own draft goes, and the caller hears of the failure.
+  }).catch(async err => {
+    await update($, draft, now => (now?.id === id ? null : now)).catch(() => undefined)
+    throw err
   })
 
   return isKept ? done : undefined
@@ -699,6 +714,10 @@ const start = async ($: EngineInterface, o: PluginOptions, original: string, isP
 
 /** Sends `text` to Claude for the draft `d`. The draft goes only once Claude has taken it, and a second press does nothing. */
 const send = async ($: EngineInterface, d: Draft, text: string) => {
+  // A row drawn before its prompt went to Claude may still show Send: the press sends nothing and empties the row.
+  if (sent.has(d.id)) return void (await update($, draft, now => (now?.id === d.id ? null : now)))
+  // The hook that started this draft has not answered yet: it sends the prompt itself, or leaves the row to the person. Until then a press sends nothing.
+  if ([...under.values()].includes(d.id)) return
   let isMine = false
   await update($, draft, (now): Draft | null => {
     isMine = now?.id === d.id && now.status !== 'sending'
@@ -709,22 +728,35 @@ const send = async ($: EngineInterface, d: Draft, text: string) => {
   const entered = await $.prompt.submit({ text, asUser: true }).catch(() => undefined)
   const isIn = entered !== undefined && entered.drop === undefined
   await update($, draft, now => (now?.id !== d.id ? now : isIn ? null : { ...d, error: 'Claude did not take it. Try again.' }))
+  await offerBack($)
 }
 
-// A rewrite sent with no approval is at least not wildly longer than what was typed.
-const isSane = (d: Draft) => d.improved.length <= d.original.length * 4 + 600
 // Nobody reads an auto-sent rewrite first, so it must come from a service with a known address: not Custom, not a local port, not one with no key.
-// Nor one that names a command, file or link nobody showed the rewriter, that lost one, or that sets a limit nobody typed. An open idea carried further holds the most the person never typed.
-const canAuto = (o: PluginOptions, d: Draft) => d.status === 'ready' && o.autoSend === true && isSane(d) && !d.doubt && !d.mended && d.kind !== 'open' && apis(o)[d.by]?.how !== 'none'
+// Nor one the check line speaks about, one that was mended, or one that any `hold` entry of the criteria list fired on (`d.hold` says which).
+const canAuto = (o: PluginOptions, d: Draft) => d.status === 'ready' && o.autoSend === true && !d.doubt && !d.mended && !d.hold && apis(o)[d.by]?.how !== 'none'
 
-/** Puts a cancelled prompt in the chat box, after anything typed there meanwhile. A box that will not take it leaves it held in the row. */
+/** Puts a cancelled prompt in the chat box, after anything typed there meanwhile. A box that will not take it leaves it held in the row, and a row taken by a newer prompt leaves it set aside until the row is free. Answers where it went. */
 const giveBack = async ($: EngineInterface, text: string) => {
-  const { isFilled } = await $.prompt.fill({ text, mode: 'append' })
-  if (isFilled) return true
-  const held: Draft = { id: await $.clock.now(), status: 'failed', by: await read($, provider), original: text, improved: '', error: 'Cancelled. The chat box was busy, so your prompt is kept here.' }
-  await update($, draft, now => now ?? held)
+  // A box that fails is a box that is busy: the person pressed Cancel, so the prompt is kept, never sent.
+  const { isFilled } = await $.prompt.fill({ text, mode: 'append' }).catch(() => ({ isFilled: false }))
+  if (isFilled) return 'box'
+  let isShown = false
+  // A row that cannot be written is a row that is taken.
+  await kept($, text, 'Cancelled. The chat box was busy, so your prompt is kept here.')
+    .then(held =>
+      update($, draft, now => {
+        isShown = now === null
 
-  return false
+        return now ?? held
+      }),
+    )
+    .catch(() => (isShown = false))
+  if (isShown) return 'row'
+  // The one write of this path that may fail the hook: with the box, the row and this list all refusing, the prompt is sent on, not lost.
+  await update($, aside, list => [...list, text])
+
+  // The row may have come free just before that write, with nothing left to offer it then.
+  return (await offerBack($).catch(() => undefined)) === text ? 'row' : 'aside'
 }
 
 /** Notes whether the chat has grown long, for the row's notice. */
@@ -735,9 +767,13 @@ const noteDepth = async ($: EngineInterface) => {
 
 // From the row's own box: nothing is waiting in the chat box, so a rewrite that needs no approval is sent from here.
 const fromBox = async ($: EngineInterface, o: PluginOptions, text: string) => {
-  if (!text.trim() || (await read($, draft))) return
-  const d = await start($, o, text)
-  if (!d) await giveBack($, text)
+  if (!text.trim()) return
+  // A row taken by another prompt meanwhile, or a rewrite that cannot start, gives the prompt back like a cancelled one.
+  const d = await read($, draft)
+    .then(now => (live(now) ? undefined : start($, o, text)))
+    .catch(() => undefined)
+  // No hook stands behind this prompt for the engine to send it on: with the box, the row and the set-aside list all refusing, it is sent from here, not lost.
+  if (!d) await giveBack($, text).catch(() => $.prompt.submit({ text, asUser: true }))
   else if (canAuto(o, d)) await send($, d, d.improved)
 }
 
@@ -751,20 +787,40 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
   })
   if (!isMine) return
   // A pushed rewrite adds the most, so it is never sent from here: it waits to be read.
-  const pushed = await start($, o, d.original, true)
+  const pushed = await start($, o, d.original, true).catch(() => null)
   if (pushed?.status === 'ready') return
-  // A push that failed or was cancelled costs nothing: the first rewrite is back, unless another prompt is held by now.
-  const error = pushed ? `Push further did not work. ${pushed.error ?? ''}` : 'Push further was cancelled.'
-  await update($, draft, now => (now && now.id !== pushed?.id ? now : { ...d, error }))
+  // A push that failed, could not start or was cancelled costs nothing: the first rewrite is back, unless another prompt is held by now.
+  const error = pushed ? `Push further did not work. ${pushed.error ?? ''}` : pushed === null ? 'Push further did not work.' : 'Push further was cancelled.'
+  let isBack = false
+  await update($, draft, now => {
+    isBack = !now || now.id === pushed?.id
+
+    return isBack ? { ...d, error } : now
+  })
+  // The row was taken meanwhile: the prompt waits its turn like any other that found the row busy.
+  if (!isBack) await update($, aside, list => [...list, d.original]).then(() => offerBack($))
+}
+
+/** The row's Try again: the same prompt once more. The row is not offered to a prompt set aside in between, which would take this one's place. */
+const retry = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
+  let isMine = false
+  await update($, draft, now => {
+    isMine = now?.id === d.id
+
+    return isMine ? null : now
+  })
+  if (isMine) await fromBox($, o, d.original)
 }
 
 const pick = async ($: EngineInterface, o: PluginOptions, value: string) => {
+  if (!Object.hasOwn(names(o), value)) return
   await update($, provider, () => value)
   // The old service's models go at once: the new list can take a while.
   await update($, setup, s => ({ ...s, connecting: '', problem: '', isNaming: false, models: [] }))
   // A rewrite under way was for the old choice: its prompt goes back to the box.
   await update($, draft, now => (now?.status === 'working' ? null : now))
   stop?.()
+  await offerBack($)
   await $.store.set('provider', value)
   if (value === 'codex') await checkCodex($)
   await listModels($, o, value)
@@ -778,7 +834,7 @@ const setView = async ($: EngineInterface, next: View) => {
 
 const edit = async ($: EngineInterface, d: Draft) => {
   const text = d.improved || d.original
-  const { isFilled } = await $.prompt.fill({ text })
+  const { isFilled } = await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))
   if (!isFilled) return $.ui.toast('The chat box is busy. Close what is open there, then press Edit again.')
   await update($, passNext, () => text)
   await clear($)
@@ -792,25 +848,29 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     isInteractive = e.isInteractive
-    // A first run starts on Claude, which needs no setup and sends the prompt to no one new.
-    const first = await $.store.get('provider')
-    const stored = str(first)
-    await update($, provider, () => (stored in names(options) ? stored : first === undefined ? 'claude' : 'off'))
-    const kept = await $.store.get('view')
-    if (kept && typeof kept === 'object') {
-      const { isMini, isSolo } = kept as Partial<View>
-      await update($, view, () => ({ isMini: isMini === true, isSolo: isSolo === true }))
-    }
-    const keys = await $.store.get('keys')
-    if (keys && typeof keys === 'object') Object.assign(saved, keys)
-    const models = await $.store.get('models')
-    if (models && typeof models === 'object') Object.assign(chosen, models)
-    await update($, setup, s => ({ ...s, connecting: '', link: '', problem: '', isNaming: false, keyed: Object.keys(saved) }))
-    if (isInteractive) {
-      await noteDepth($)
-      if ((await read($, provider)) === 'codex') await checkCodex($)
-      // Not awaited: a slow service must not hold up the session.
-      void listModels($, options, await read($, provider))
+    // Whatever goes wrong while Ape-PI gets ready, the session starts. What was not read stays at its safe default: rewriting off.
+    try {
+      // A first run starts on Claude, which needs no setup and sends the prompt to no one new.
+      const first = await $.store.get('provider')
+      const stored = str(first)
+      // Only a name the dropdown offers: a stored "constructor" is no AI.
+      await update($, provider, () => (Object.hasOwn(names(options), stored) ? stored : first === undefined ? 'claude' : 'off'))
+      const seen = await $.store.get('view')
+      if (seen && typeof seen === 'object') {
+        const { isMini, isSolo } = seen as Partial<View>
+        await update($, view, () => ({ isMini: isMini === true, isSolo: isSolo === true }))
+      }
+      await refresh($, 'keys', saved)
+      await refresh($, 'models', chosen)
+      await update($, setup, s => ({ ...s, connecting: '', link: '', problem: '', isNaming: false, keyed: Object.keys(saved) }))
+      if (isInteractive) {
+        await noteDepth($)
+        if ((await read($, provider)) === 'codex') await checkCodex($)
+        // Not awaited: a slow service must not hold up the session.
+        void listModels($, options, await read($, provider))
+      }
+    } catch {
+      await update($, provider, () => 'off').catch(() => undefined)
     }
     await update($, passNext, () => '')
     // A reload mid-rewrite: the prompt is kept, with Try again beside it.
@@ -835,23 +895,57 @@ export const register: Register = (on, options) => {
       await update($, passNext, () => '')
       if (isAbout(e.text, edited)) return next(e)
     }
-    if (!isWorthImproving(e.text, options) || (await read($, draft))) return next(e)
+    if (!isWorthImproving(e.text, options) || live(await read($, draft))) return next(e)
 
-    // Awaited here: time spent inside a `$` call does not count against the hook's budget.
-    const d = await start($, options, e.text)
-    if (!d) {
-      const isBack = await giveBack($, e.text)
+    const id = await $.clock.now()
+    under.set(e.text, id)
+    try {
+      // Awaited here: time spent inside a `$` call does not count against the hook's budget.
+      const d = await start($, options, e.text, false, id)
+      // The engine gave up on this hook meanwhile and sent the prompt on: nothing more is done with it.
+      if (sent.has(id)) return next(e)
+      if (!d) {
+        const where = await giveBack($, e.text)
 
-      return { drop: `Ape-PI: cancelled. Your prompt is ${isBack ? 'back in the box' : 'kept in the row above the prompt box'}.` }
+        return { drop: `Ape-PI: cancelled. Your prompt is ${where === 'box' ? 'back in the box' : where === 'row' ? 'kept in the row above the prompt box' : 'kept, and comes back in the row above the prompt box once the prompt there is done'}.` }
+      }
+      // A rewrite that failed never holds the prompt: it goes to Claude as it was typed, and a toast says why.
+      if (d.status === 'failed') {
+        await letGo($, id)
+        const why = d.error ?? 'The rewrite failed.'
+        $.ui.toast(`Ape-PI: ${why}${/[.!?]$/.test(why) ? '' : '.'} Your prompt went to Claude as typed.`)
+
+        return next(e)
+      }
+      const isUnchanged = d.status === 'ready' && d.improved === e.text.trim()
+      if (isUnchanged || canAuto(options, d)) {
+        await letGo($, id)
+
+        return next({ ...e, text: d.improved })
+      }
+
+      return { drop: 'Ape-PI is holding your prompt. Choose what to send in the row above the prompt box.' }
+    } catch (err) {
+      // What this hook started is let go before the engine sends the prompt on.
+      await letGo($, id)
+      throw err
+    } finally {
+      // Only its own entry: the same words typed again meanwhile are a newer hook's, which may still be running.
+      if (under.get(e.text) === id) under.delete(e.text)
     }
-    const isUnchanged = d.status === 'ready' && d.improved === e.text.trim()
-    if (isUnchanged || canAuto(options, d)) {
-      await clear($)
-
-      return next({ ...e, text: d.improved })
+    // The engine asks this when the hook above threw, answered something it refuses, or ran out of time. The prompt is not Ape-PI's to keep:
+    // it goes on as typed, once (a `next` already called is replayed, not run again). A hook that threw has let go of its own draft by then,
+    // and one that ran out of time is still running: its draft is let go here. No other prompt's draft is touched, whatever its text or state.
+    // This outranks Cancel: were the box, the row and the set-aside list all to refuse a cancelled prompt, a prompt sent is better than a prompt lost.
+  }).catch(async ($, e, next) => {
+    const id = next.error.kind === 'timeout' ? under.get(e.text) : undefined
+    if (id !== undefined) {
+      sent.add(id)
+      await update($, draft, now => (now?.id === id ? null : now)).catch(() => undefined)
     }
+    await offerBack($).catch(() => undefined)
 
-    return { drop: 'Ape-PI is holding your prompt. Choose what to send in the row above the prompt box.' }
+    return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -861,7 +955,7 @@ export const register: Register = (on, options) => {
     // The terminal draws no Svg: there the name stands alone.
     const Svg = e.surface === 'terminal' ? undefined : $.ui.resolve(e).Svg
     const who = await read($, provider)
-    const d = await read($, draft)
+    const d = live(await read($, draft))
     const s = await read($, setup)
     const all = names(options)
     const v = await read($, view)
@@ -953,18 +1047,19 @@ export const register: Register = (on, options) => {
     } else if (d) {
       const isReady = d.status === 'ready'
       rows.push(
-        <Text dimColor>You wrote: {clip(d.original, 300)}</Text>,
+        <Text dimColor>You wrote: {clean(clip(d.original, 300))}</Text>,
         ...(d.saw ? [<Text dimColor>Claude used: {d.saw}</Text>] : []),
         ...(isReady && (d.kind || d.goal) ? [<Text dimColor>Read as {(Object.hasOwn(KINDS, d.kind ?? '') && KINDS[d.kind ?? '']) || 'a prompt'}{d.goal ? `: ${d.goal}` : '.'}</Text>] : []),
         ...(isReady && d.doubt ? [<Text color="yellow">Check before sending. {d.doubt}</Text>] : []),
         ...(isReady && d.mended ? [<Text dimColor>Mended after a check. {d.mended}</Text>] : []),
+        ...(isReady && d.hold && options.autoSend === true && !d.doubt && !d.mended ? [<Text dimColor>Not sent without asking: {d.hold}.</Text>] : []),
         isReady ? <Text>{d.improved.length > SHOWN ? `${d.improved.slice(0, SHOWN)}… (${d.improved.length - SHOWN} more characters are sent too: press Edit to read them all)` : d.improved}</Text> : <Text color="red">{d.error ?? 'It failed.'}</Text>,
         ...(isReady && d.error ? [<Text color="red">{d.error}</Text>] : []),
         <Box>
           {d.status === 'ready' ? (
             <Button key="send" label="Send to Claude" variant="primary" onPress={() => void send($, d, d.improved)} />
           ) : (
-            <Button key="retry" label="Try again" onPress={() => void clear($).then(() => fromBox($, options, d.original))} />
+            <Button key="retry" label="Try again" onPress={() => void retry($, options, d)} />
           )}
           <Text> </Text>
           <Button key="edit" label="Edit" onPress={() => edit($, d)} />
@@ -1058,6 +1153,29 @@ export const register: Register = (on, options) => {
     }
 
     return <Box flexDirection="column">{rows}</Box>
+    // The engine asks this when the row above could not be drawn. A prompt the row holds must still be reachable: the plainest row that can send it or let it go.
+  }).catch(async ($, e, next) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    let d: Draft | null
+    try {
+      d = live(await read($, draft))
+    } catch {
+      // Not even the draft can be read. The row still stands and says so; nothing is written, so a prompt it holds stays held.
+      return <Text color="red">Ape-PI could not read its row. A prompt it holds is kept.</Text>
+    }
+    if (!d) return next(e)
+    const held = d
+
+    return (
+      <Box flexDirection="column">
+        <Text color="red">Ape-PI could not draw its row. Your prompt is kept.</Text>
+        <Box>
+          {held.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => clear($)} /> : <Button key="original" label="Send my original" onPress={() => void send($, held, held.original)} />}
+          <Text> </Text>
+          <Button key="discard" label="Discard" onPress={() => clear($)} />
+        </Box>
+      </Box>
+    )
   })
 
   // "Hide other plugins": the rows above the prompt are the engine's list, and a mod may leave some out.

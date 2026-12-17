@@ -17,6 +17,8 @@ export type Draft = {
   doubt?: string
   /** What the check found in a rewrite that was then mended. Such a rewrite waits to be read. */
   mended?: string
+  /** Why the rewrite is not sent with nobody reading it, when "Send without asking" is on: what the stricter entries of the criteria list found. */
+  hold?: string
 }
 
 /** What is connected. Keys themselves are never kept in session state. */
@@ -50,6 +52,6 @@ export type View = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'ape-pi': { provider: string; draft: Draft | null; passNext: string; setup: Setup; view: View }
+    'ape-pi': { provider: string; draft: Draft | null; passNext: string; setup: Setup; view: View; aside: readonly string[] }
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -24,7 +24,7 @@
     "autoSend": {
       "type": "boolean",
       "title": "Send without asking",
-      "description": "Send the improved prompt to Claude straight away, with no approve step. With Claude as the rewriter, it then rereads this chat but not the project's files. A rewrite still waits for you when your prompt was read as an open idea, when it is much longer than what you typed, when it has a Check before sending line, after Push further, and always from Custom, Ollama, LM Studio or Kilo.",
+      "description": "Send the improved prompt to Claude straight away, with no approve step. With Claude as the rewriter, it then rereads this chat but not the project's files. A rewrite still waits for you when your prompt was read as an open idea, or as a question when it does not read as one; when it is much longer than what you typed, shares no word with it, or opens like a reply to you; when it has code, a link, a file path, an @mention or an email address that you did not type and the rewriter was not shown, or more of those than could be checked; when it names a risky action your prompt does not (delete, git push, install, send, pay, a password; English words only); when it has a Check before sending line or was mended after one; after Push further; and always from Custom, Ollama, LM Studio or Kilo. Plain wording cannot be fully checked.",
       "default": false
     },
     "openaiModel": {

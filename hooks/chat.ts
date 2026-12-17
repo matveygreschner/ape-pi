@@ -31,8 +31,28 @@ export const isAbout = (text: string, before: string) => {
   return least === 0 || [...a].filter(t => b.has(t)).length >= least / 2
 }
 
-// Claude Code's own notes inside a message: never the person's words.
-const NOTES = /<(system-reminder|task-notification)>[\s\S]*?<\/\1>/g
+// Claude Code's own notes inside a message: never the person's words. Each goes from where it opens to where it first closes.
+// Read in one pass by hand: a pattern looks to the end of the text again for every opening that never closes, and a message has no size limit.
+const unnote = (text: string) => {
+  // Where each kind of note opens next. A kind with no close ahead is done: none of its later openings has one either.
+  const kinds = ['system-reminder', 'task-notification'].map(kind => ({ open: `<${kind}>`, close: `</${kind}>`, at: text.indexOf(`<${kind}>`) }))
+  let out = ''
+  let from = 0
+  for (;;) {
+    const first = kinds.filter(kind => kind.at >= 0).sort((a, b) => a.at - b.at)[0]
+    if (!first) break
+    const end = text.indexOf(first.close, first.at + first.open.length)
+    if (end < 0) {
+      first.at = -1
+      continue
+    }
+    out += text.slice(from, first.at)
+    from = end + first.close.length
+    for (const kind of kinds) if (kind.at >= 0 && kind.at < from) kind.at = text.indexOf(kind.open, from)
+  }
+
+  return out + text.slice(from)
+}
 // What a slash command or a ! shell line printed is a row of tags, and never the person's words.
 const OUTPUT = /^<(local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr)>/
 // A slash command is a row of tags too. Only what the person typed after the command is theirs.
@@ -46,9 +66,10 @@ export const untag = (text: string) => {
   // Half an emoji or a character nobody can see inside a tag would hide it here, and is dropped before the text is sent.
   // The emoji mark stays only where it follows an emoji. A tag is made of plain letters, so a character nobody sees can hide one only next to a plain letter:
   // between two letters of another script it is part of honest text (the joiner in a Persian word, or in an emoji made of two), and stays.
+  // Each run of them is looked at once, with the character on either side: a pattern that asks what follows the run starts over at every character of a long one.
   let out = text
     .replace(/\p{Cs}|(?<!\p{Extended_Pictographic})\ufe0f/gu, '')
-    .replace(/(?<![^\x00-\x7f])(?:(?!\ufe0f)\p{Default_Ignorable_Code_Point})+|(?:(?!\ufe0f)\p{Default_Ignorable_Code_Point})+(?![^\x00-\x7f])/gu, '')
+    .replace(/(?:(?!\ufe0f)\p{Default_Ignorable_Code_Point})+/gu, (run, at: number, all: string) => (at > 0 && all.charCodeAt(at - 1) > 0x7f && at + run.length < all.length && all.charCodeAt(at + run.length) > 0x7f ? run : ''))
   // A tag inside a tag is taken out pass by pass. Nested deeper than anyone writes one, every "<" goes, so a long text cannot hold up the rewrite.
   for (let pass = 0, last = ''; last !== out; pass++) [last, out] = [out, pass < 8 ? out.replace(TAG, '') : out.replaceAll('<', '')]
 
@@ -59,7 +80,7 @@ export const untag = (text: string) => {
 const TURN = /^([ \t>*_#-]*(?:Person|Claude|Summary of the earlier chat))[ \t]*:/gm
 const unturn = (text: string) => text.replace(TURN, '$1 -')
 const clean = (text: string) => {
-  const words = untag(text.replace(NOTES, '')).trim()
+  const words = untag(unnote(text)).trim()
   if (OUTPUT.test(words)) return ''
 
   return COMMAND.test(words) ? (/<command-args>([\s\S]*?)<\/command-args>/.exec(words)?.[1] ?? '').trim() : words
@@ -107,6 +128,8 @@ const COMMON = new Set('about above again also before could earlier from have he
 /** The chat for a rewrite of `text`, oldest first. Words only: no tool calls and no tool output. Empty when there is none. */
 export const chatFor = (rows: readonly SessionMessage[], text: string) => {
   const said = rows.flatMap(r => {
+    // What the host hands over is not trusted to be well formed: a row that is no row, or has no text, is skipped, where it would have failed every rewrite.
+    if (typeof r?.text !== 'string') return []
     const words = clean(r.text)
     // A real summary is long. A short message that starts the same way was typed or pasted by the person.
     const isSummary = r.role === 'user' && words.length > MESSAGE_CHARS && SUMMARY.test(words)

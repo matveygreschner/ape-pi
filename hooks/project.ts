@@ -1,6 +1,7 @@
 import type { EngineInterface, SessionMessage } from 'claude-code'
 
 import { untag } from './chat'
+import { unlinked } from './criteria'
 
 // What Claude is told about the project a prompt is going to. Only Claude gets it: it already works there.
 
@@ -17,9 +18,16 @@ const EXPECTED: readonly (readonly [string, RegExp])[] = [
 ]
 // Not listed: hidden and generated folders, and a name with a line break in it, which would read as lines of its own.
 const SKIPPED = /^(\..*|node_modules|dist|build|out|target|vendor|venv|__pycache__)$|[\u0000-\u001f\u007f]/
-// Not listed either, whether git or the folder gives the names: a file or folder with one of the usual names for what holds a key or a password.
-// A list of names is never complete, and it is names only. env.ts and env.d.ts are source files, and stay.
-const SECRET = /^\.env|\.env$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|tfvars|tfstate)$|^\.(npmrc|netrc|pypirc|pgpass|htpasswd)$|(^|[._-])(secrets?|credentials?)([._-]|$)|service[-_]?account/i
+// Not listed either, whether git or the folder gives the names: a file whose own name, or a folder above it, is one of the usual names for what holds a key
+// or a password (.env, id_rsa, token.txt, .aws/config). A list of names is never complete, and it is names only. It also hides a file of design tokens named tokens.json.
+const SECRET = /^\.env|\.env$|\.env\.|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|tfvars|tfstate)$|^\.(npmrc|netrc|pypirc|pgpass|htpasswd|my\.cnf|boto|dockercfg|aws|ssh|docker|kube|gnupg|azure)$|(^|[._-])(tokens?|pass(word|wd)s?|api[-_]?keys?)\.(txt|json|ya?ml|csv|ini|cfg|conf|toml|xml|properties|env|dat|bak|old)$|[-_]key\.json$|^o?auth\.json$|^wallet\.dat$/i
+// A name with one of these words in it, or in a folder above it, is taken for one too (secrets/prod.yml, .git-credentials, kubeconfig-prod, service-account.yaml),
+// unless the file is source or docs: credentials.ts, src/credentials/LoginForm.tsx and secret-santa.md hold code and words.
+const NAMED = /(^|[._-])(secrets?|credentials?)([._-]|$)|service[-_]?account|^kubeconfig/i
+const SOURCE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|cs|php|mdx?|html?|s?css|vue|svelte)$/i
+const isSecret = (name: string) => ((parts: string[]) => parts.some(part => SECRET.test(part)) || (!SOURCE.test(name) && parts.some(part => NAMED.test(part))))(name.split('/'))
+// How many file names are looked at: a huge repository must not hold the prompt. A prompt is rewritten only up to 20,000 characters, and each of its words is one lookup.
+const MAX_FILES = 5_000
 // Folders that are the system's or Claude Code's own, or where other people's packages are kept, never the project. A worktree under .claude/worktrees is one.
 const NOT_A_PROJECT = /^\/(private\/)?(tmp|var)\/|^\/(usr|bin|sbin|etc|opt|dev|System|Library|Applications)\/|\/(\.claude(?!\/worktrees\/[^/]+)|node_modules|\.git|site-packages|\.cargo|\.rustup|\.npm|\.m2|\.gem|go\/pkg\/mod|\.vscode\/extensions|\.bun|\.deno|\.cache|\.pnpm-store|\.yarn|\.nvm|\.pyenv|\.rbenv|\.gradle|\.nuget|Library\/Caches)(\/|$)/i
 
@@ -27,15 +35,14 @@ const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0,
 const base = (dir: string) => dir.split(/[\\/]/).filter(Boolean).at(-1) ?? dir
 // The home folder, what is above it, and the folders a person keeps their own files in are never a project: a stray package.json in Downloads or at the top of a cloud drive does not make one. A Mac finds /users/me too.
 const TOO_HIGH = /^\/(Users|home|My Drive|Shared drives)$|^\/((Users|home)\/[^/]+|root)(\/(Desktop|Documents|Downloads|Library|Pictures|Movies|Music|Public|Applications|Dropbox[^/]*|OneDrive[^/]*(\/(Desktop|Documents|Pictures))?|Google Drive(\/(My Drive|Shared drives))?|iCloud Drive[^/]*|Library\/Mobile Documents(\/[^/]+)?|Library\/CloudStorage(\/[^/]+(\/(My Drive|Shared drives|Desktop|Documents|Pictures))?)?))?$/i
-// A link is not a path, though it may hold one.
-const URL = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
 // A path, absolute or under ~. In quotes it may hold spaces.
 const PATH = /(?<![\w:/.~])~?(?:\/+[\w.@+-]+)+/g
 const QUOTED = /["'`](~?\/[^"'`\n]+)["'`]/g
 // A path with no slash in front, such as src/app/main.ts. A date or a fraction is not one.
 const RELATIVE = /(?<![\w:/.~@+-])(?=[\d.@+-]*[A-Za-z_])[\w.@+-]+(?:\/[\w.@+-]+)+/g
 const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? []
-const pathsIn = (text: string) => ((plain: string) => [...[...plain.matchAll(QUOTED)].map(m => m[1] ?? ''), ...(plain.replace(QUOTED, ' ').match(PATH) ?? [])])(text.replace(URL, ' '))
+// A link is not a path, though it may hold one: links are taken out first.
+const pathsIn = (text: string) => ((plain: string) => [...[...plain.matchAll(QUOTED)].map(m => m[1] ?? ''), ...(plain.replace(QUOTED, ' ').match(PATH) ?? [])])(unlinked(text))
 // One spelling for a path: "/Users/me//x" and "/Users/me/x/.." would get past the check for the home folder.
 const whole = (paths: readonly string[], home: string) =>
   paths
@@ -65,16 +72,28 @@ const mentioned = (said: readonly string[], names: readonly string[]) => {
 // A README's logo and badge lines say nothing about the project.
 const prose = (text: string) => text.split('\n').filter(line => !/^\s*(<[^>]+>\s*)+$|^\s*(\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*)+$/.test(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 // The file names closest to the rough prompt. A word found in few names says more than one found in most, and a file near the top comes before its deeper copies.
+// Each name is read once into a table of which files hold which word, and each word of the prompt is then one lookup, whatever the number of files.
 const closest = (files: readonly string[], text: string) => {
   const words = [...new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])]
-  // EndCard.tsx is "end card" as well as "endcard".
-  const parts = files.map(file => [...tokens(file), ...tokens(file.replace(/([a-z0-9])([A-Z])/g, '$1 $2'))])
-  // "test" is also "tests". Any longer ending is another word: "make" is not Makefile.
-  const has = (part: readonly string[], word: string) => part.some(x => x === word || (word.length > 3 && (x === `${word}s` || x === `${word}es`)))
-  const weight = new Map(words.map(word => [word, Math.log((files.length + 1) / (parts.filter(part => has(part, word)).length + 0.5))] as const))
+  const where = new Map<string, Set<number>>()
+  files.forEach((file, i) => {
+    // EndCard.tsx is "end card" as well as "endcard".
+    for (const token of [...tokens(file), ...tokens(file.replace(/([a-z0-9])([A-Z])/g, '$1 $2'))]) {
+      const at = where.get(token)
+      if (at) at.add(i)
+      else where.set(token, new Set([i]))
+    }
+  })
+  const score = new Map<number, number>()
+  for (const word of words) {
+    // "test" is also "tests". Any longer ending is another word: "make" is not Makefile.
+    const at = new Set([...(where.get(word) ?? []), ...(word.length > 3 ? [...(where.get(`${word}s`) ?? []), ...(where.get(`${word}es`) ?? [])] : [])])
+    const weight = Math.log((files.length + 1) / (at.size + 0.5))
+    for (const i of at) score.set(i, (score.get(i) ?? 0) + weight)
+  }
 
   return files
-    .map((file, i) => ({ file, score: words.reduce((sum, word) => sum + (has(parts[i] ?? [], word) ? (weight.get(word) ?? 0) : 0), 0) - 0.15 * file.split('/').length }))
+    .map((file, i) => ({ file, score: (score.get(i) ?? 0) - 0.15 * file.split('/').length }))
     .filter(x => x.score > 0.5)
     .sort((a, b) => b.score - a.score)
     .map(x => x.file)
@@ -97,7 +116,11 @@ function flatten(dir: string) {
 }
 // Claude Code's own folder holds a CLAUDE.md, and every chat ever had: a session inside it does not make it a project.
 const isOff = (flat: string) => flat.length < 2 || !flat.startsWith('/') || TOO_HIGH.test(flat) || /\/\.claude$/i.test(flat)
-async function projectOf($: EngineInterface, path: string) {
+// Whether `inner` is `outer` or a folder under it. A Mac finds /users/me too.
+const isUnder = (inner: string, outer: string) => outer.length > 1 && (inner.toLowerCase() === outer.toLowerCase() || inner.toLowerCase().startsWith(`${outer.toLowerCase()}/`))
+/** Where the session runs, as it is named and as it really is: what a link may lead back into. */
+type Home = { root: string; real: string }
+async function projectOf($: EngineInterface, path: string, home: Home) {
   for (let dir = path; ; dir = dir.slice(0, dir.startsWith('/') ? dir.lastIndexOf('/') : Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))) {
     if (isOff(flatten(dir))) return ''
     // A folder that only has a mark's name is no mark, but .git is a folder. A link named .git is no mark: it says nothing about this folder.
@@ -105,23 +128,31 @@ async function projectOf($: EngineInterface, path: string) {
       // A link is judged by where it lands: one that leads to the home folder, to Claude Code's own or to a folder of packages is no project either.
       // Nor is a folder whose place cannot be told. A session started inside one of those places is the person's own choice, and stays.
       const real = flatten((await $.fs.stat(dir, { resolve: true }).then(s => s.realPath, () => undefined)) ?? '')
+      if (isOff(real) || (!NOT_A_PROJECT.test(flatten(dir)) && NOT_A_PROJECT.test(real))) return ''
+      // A folder reached through a link is read only when the link is the person's own way in (the session runs in it or under it),
+      // or leads back into the session's own place. A link inside a project that leads anywhere else on the computer is not followed: its files are someone else's choice of what to show.
+      if (real.toLowerCase() === flatten(dir).toLowerCase() || isUnder(flatten(home.root), flatten(dir)) || isUnder(real, home.real)) return dir
+      // Outside the session's folder, a folder that is no link itself, under a parent folder that is one (~/work kept on another disk), is where the person keeps it.
+      const above = dir.slice(0, Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))
+      const realAbove = flatten((await $.fs.stat(above, { resolve: true }).then(s => s.realPath, () => undefined)) ?? '')
 
-      return isOff(real) || (!NOT_A_PROJECT.test(flatten(dir)) && NOT_A_PROJECT.test(real)) ? '' : dir
+      return !isUnder(flatten(dir), flatten(home.root)) && real.toLowerCase() === `${realAbove}/${base(dir)}`.toLowerCase() ? dir : ''
     }
   }
 }
 
 /** The projects whose files Claude's latest tool calls named: in how many calls, and how much that weighs when a newer call counts for more. A session can work outside its own folder. */
-async function workedIn($: EngineInterface, rows: readonly SessionMessage[], home: string) {
+async function workedIn($: EngineInterface, rows: readonly SessionMessage[], home: string, at: Home) {
   // A field that holds a path is taken whole, as it may have spaces in it. A command is searched for paths.
+  // A row or a tool call that is not the shape it should be is skipped, where it would have failed every rewrite.
   const calls = rows
-    .flatMap(r => r.toolUses ?? [])
+    .flatMap(r => (Array.isArray(r?.toolUses) ? r.toolUses : []))
     .slice(-60)
     .reverse()
-    .map(use => leaves(use.input).flatMap(([key, value]) => (/paths?$/.test(key) ? [value] : pathsIn(value))))
+    .map(use => leaves((use as { input?: unknown } | null)?.input).flatMap(([key, value]) => (/paths?$/.test(key) ? [value] : pathsIn(value))))
     .map(paths => [...new Set(whole(paths, home))])
   const paths = [...new Set(calls.flat())].slice(0, 40)
-  const tops = new Map(await Promise.all(paths.map(async path => [path, await projectOf($, path)] as const)))
+  const tops = new Map(await Promise.all(paths.map(async path => [path, await projectOf($, path, at)] as const)))
   const uses = new Map<string, { calls: number; weight: number }>()
   // One call counts once for a project, however many of its paths it names: a single `ls` is not work. The chat may have moved on, so the newest call weighs most.
   calls.forEach((call, i) => {
@@ -136,39 +167,80 @@ async function workedIn($: EngineInterface, rows: readonly SessionMessage[], hom
 
 // Only names and commit subjects are asked for. `git status` is not run: it opens files to compare them, and can run a program the repository's own settings name.
 // Nothing comes back when git fails or is not there. Git is told never to fetch what a repository lacks.
+// It is started in a fixed folder, never the session's, and told which repository and which folder to answer for: a setting inside the repository cannot point it at another folder.
 function git($: EngineInterface, dir: string, ...args: string[]) {
-  return $.process.run(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', '-C', dir, ...args], { timeoutMs: 4_000, env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' } }).then(
-    r => (r.exitCode === 0 ? r.stdout.trim() : undefined),
-    () => undefined,
-  )
+  return $.process
+    .run(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', `--git-dir=${dir}/.git`, `--work-tree=${dir}`, '-C', dir, ...args], { cwd: '/', timeoutMs: 4_000, env: { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' } })
+    .then(
+      // The host keeps only so much of what git prints: a last line that was cut is half a name.
+      r => (r.exitCode === 0 ? (r.isStdoutTruncated ? r.stdout.slice(0, r.stdout.lastIndexOf('\n') + 1) : r.stdout).trim() : undefined),
+      () => undefined,
+    )
 }
 
-/** The project's file names. Outside git: the folder and two levels below it. */
-async function filesOf($: EngineInterface, dir: string, hasGit: boolean) {
+/** Whether `dir` is a place of its own in the repository its .git names. A .git that is a file, or one set up to share another repository's history, can name any repository on the computer: then git would answer with that one's file names and commits. */
+async function isOwnRepo($: EngineInterface, dir: string) {
+  const listed = await git($, dir, 'worktree', 'list', '--porcelain')
+  if (!listed) return false
+  const real = await $.fs.stat(dir, { resolve: true }).then(s => s.realPath ?? dir, () => dir)
+
+  return listed.split('\n').some(line => line.startsWith('worktree ') && [dir, real].some(place => flatten(place).toLowerCase() === flatten(line.slice(9)).toLowerCase()))
+}
+
+/** The project's file names, and whether some were left out. Outside git: the folder and two levels below it. */
+async function filesOf($: EngineInterface, dir: string, hasGit: boolean, text: string) {
   const tracked = hasGit ? await git($, dir, 'ls-files', '--cached', '--others', '--exclude-standard') : undefined
   // What git answers stands, even when it is nothing: walking the folder would list the files it ignores.
   // Git puts a name with a line break, a tab or a quote in it between quotes: those are not listed.
-  if (tracked !== undefined) return tracked ? tracked.split('\n').filter(name => !name.startsWith('"') && !name.split('/').some(part => SECRET.test(part))) : []
+  if (tracked !== undefined) {
+    // A huge repository gives hundreds of thousands of names. The ones nearest the top are kept, in one pass, before anything slower looks at them.
+    const byDepth: string[][] = []
+    for (const name of tracked ? tracked.split('\n') : []) (byDepth[name.split('/').length] ??= []).push(name)
+    const isListed = (name: string) => !name.startsWith('"') && !isSecret(name)
+    // Past the cut, a file is still kept when the prompt says its whole name: "zeta login" is zeta-login.tsx. One lookup for each word of the name.
+    const words = new Set(tokens(text))
+    const isSaid = (name: string) => ((parts: string[]) => parts.length > 0 && parts.every(part => words.has(part)))(tokens(name.slice(name.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '')))
+    const kept: string[] = []
+    const said: string[] = []
+    let isCut = false
+    for (const level of byDepth) {
+      for (const name of level ?? []) {
+        if (kept.length < MAX_FILES) isListed(name) && kept.push(name)
+        else if (said.length < 40 && isSaid(name) && isListed(name)) said.push(name)
+        else isCut ||= isListed(name)
+      }
+    }
+
+    return { names: [...kept, ...said], isCut }
+  }
   const names: string[] = []
   let folders = ['']
   for (let depth = 0; depth < 3 && folders.length > 0; depth++) {
-    const found = (await Promise.all(folders.map(async at => (await list($, `${dir}${at && '/'}${at}`)).filter(e => !SKIPPED.test(e.name) && !SECRET.test(e.name)).slice(0, 300).map(e => ({ name: `${at}${at && '/'}${e.name}`, isDir: e.kind === 'dir' })))))
-      .flat()
+    const found = (
+      await Promise.all(
+        folders.map(async at =>
+          (await list($, `${dir}${at && '/'}${at}`))
+            .map(e => ({ name: `${at}${at && '/'}${e.name}`, isDir: e.kind === 'dir', isOut: SKIPPED.test(e.name) }))
+            .filter(e => !e.isOut && (e.isDir || !isSecret(e.name)))
+            .slice(0, 300),
+        ),
+      )
+    ).flat()
     names.push(...found.filter(e => !e.isDir).map(e => e.name))
     folders = found.filter(e => e.isDir).map(e => e.name).slice(0, 60)
   }
 
-  return names
+  return { names, isCut: false }
 }
 
 async function describe($: EngineInterface, dir: string, why: string, text: string, isMain: boolean) {
   const here = await list($, dir)
   const share = isMain ? 1 : 0.4
   // Only a folder with its own .git is asked: git would answer for a repository above it. A link named .git is not one: git would answer for wherever it leads.
-  const hasGit = here.some(e => e.name === '.git' && e.kind !== 'other')
+  const hasGit = here.some(e => e.name === '.git' && e.kind !== 'other') && (await isOwnRepo($, dir))
   // A plain file only: a link could lead to any file on the computer. A README is read however its name is spelled.
   const plain = (name: string) => here.find(e => e.kind === 'file' && (e.name === name || (name === 'README.md' && e.name.toLowerCase() === 'readme.md')))?.name
-  const [docs, files, commits] = await Promise.all([
+  const [docs, { names: files, isCut }, commits] = await Promise.all([
     Promise.all(
       DOCS.map(async ([name, max]) => {
         const real = plain(name)
@@ -180,7 +252,7 @@ async function describe($: EngineInterface, dir: string, why: string, text: stri
         return said && `${real}:\n${cut(said, max * share)}`
       }),
     ),
-    filesOf($, dir, hasGit),
+    filesOf($, dir, hasGit, text),
     hasGit ? git($, dir, 'log', '-8', '--no-show-signature', '--no-mailmap', '--format=%s') : undefined,
   ])
   const named = files.filter(f => !/(^|\/)(~\$|\.DS_Store$)/.test(f))
@@ -195,7 +267,7 @@ async function describe($: EngineInterface, dir: string, why: string, text: stri
     ...docs,
     commits && `Latest commits:\n${cut(commits, 800)}`,
     hits.length > 0 && `Files whose names match the rough prompt, closest first:\n${hits.join('\n')}`,
-    shown.length > 0 && `${hits.length > 0 ? 'Other files' : 'Files'}:\n${shown.join('\n')}${rest.length > shown.length ? `\n(${rest.length - shown.length} more)` : ''}`,
+    shown.length > 0 && `${hits.length > 0 ? 'Other files' : 'Files'}:\n${shown.join('\n')}${rest.length > shown.length ? `\n(${isCut ? 'more than ' : ''}${rest.length - shown.length} more)` : ''}`,
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -206,11 +278,12 @@ export async function projectBrief($: EngineInterface, rows: readonly SessionMes
   const root = (await $.session.root().catch(() => '')).replace(/(.)[\\/]$/, '$1')
   if (!root) return { brief: '', names: [] as string[] }
   const home = /^\/(Users|home)\/[^/]+/.exec(root)?.[0] ?? '~'
-  const uses = await workedIn($, rows, home)
+  const at: Home = { root, real: flatten(await $.fs.stat(root, { resolve: true }).then(s => s.realPath ?? '', () => '')) }
+  const uses = await workedIn($, rows, home, at)
   const worked = [...uses].sort((a, b) => b[1].weight - a[1].weight).map(([dir]) => dir)
   const weight = (dir: string) => uses.get(dir)?.weight ?? 0
   // The session's folder counts only when it is a project, or inside one.
-  const own = await projectOf($, root)
+  const own = await projectOf($, root, at)
   // A project is named by a path, or by the name of one this chat works in or one under the session's folder.
   const top = await list($, root)
   const inside = top.filter(e => e.kind === 'dir' && !SKIPPED.test(e.name)).map(e => `${root}/${e.name}`)
@@ -226,10 +299,10 @@ export async function projectBrief($: EngineInterface, rows: readonly SessionMes
   const real = new Map<string, string>()
   for (const [name, dirs] of [...known].filter(([name]) => mentioned(said, [name]).length > 0)) {
     for (const dir of dirs) {
-      if (!real.has(name) && (await projectOf($, dir)) === dir) real.set(name, dir)
+      if (!real.has(name) && (await projectOf($, dir, at)) === dir) real.set(name, dir)
     }
   }
-  const byPath = await Promise.all(whole([...pathsIn(text), ...local], home).map(path => projectOf($, path)))
+  const byPath = await Promise.all(whole([...pathsIn(text), ...local], home).map(path => projectOf($, path, at)))
   const named = [...new Set([...byPath, ...mentioned(said, [...real.keys()]).map(name => real.get(name) ?? '')])].filter(Boolean)
   // With no project named: where the work is, then the session's own project, then a second one with real work in it.
   // One tool call is a glance, not work: such a project leads only when there is nothing else.

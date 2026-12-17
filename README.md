@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.5" src="https://img.shields.io/badge/version-0.6.5-1d1d1f">
+  <img alt="Version 0.6.6" src="https://img.shields.io/badge/version-0.6.6-1d1d1f">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -42,7 +42,7 @@ It works straight away: a row appears above the prompt box, set to **Claude**. T
 
 ## Connecting another AI
 
-Pick one in the row's dropdown. If it is not connected, the row shows a **Connect** button and the steps; until it is connected, your prompts go to Claude as typed. A pasted key is tested with one real call. A key the service refuses is not saved, and the row says why so you can try again. Any other key is saved and the row says **connected**; if the test call failed for another reason (no credit, a model that moved), a notice says so.
+Pick one in the row's dropdown. If it is not connected, the row shows a **Connect** button and the steps; until it is connected, your prompts go to Claude as typed. A paste that does not look like one key is refused before anything is sent: a key is one line of 8 to 400 characters with no spaces, made of letters, digits and the marks `. _ ~ + / = : -`. A pasted key is tested with one real call. A key the service refuses is not saved, and the row says why so you can try again. Any other key is saved and the row says **connected**; if the test call failed for another reason (no credit, a model that moved), a notice says so.
 
 | AI | What you need | What Connect does |
 | --- | --- | --- |
@@ -80,11 +80,11 @@ The other AI is told how Claude Code works and writes the prompt an expert user 
 | An open idea or a single word ("onboarding", "make it feel more professional") | Is carried further than you spelled out: the aim in your words, what excellent would look like, two or three directions worth weighing (one you did not mention), and how far to go: Claude does what serves the aim most and lists the far bigger ideas in its report, for you to choose from. |
 | A question | Stays a question, with what a good answer has to cover. |
 
-It may not invent files, causes, numbers or limits. What it cannot see, it tells Claude to find out. When a rewrite names a command, file or link that is in nothing the rewriter was shown, drops one you typed, sets a limit you did not type ("the smallest change", "keep the fix to", "don't touch", "don't open", "wait for my yes"), or copies a count of tests from an earlier message, the AI that wrote it gets one chance to mend exactly that: it is told what was found, and the mended rewrite is used only if it passes the same check and differs from the first by at most one sentence for each thing found. This happens once at most, with a wait of at most 8 seconds, and a rewrite that passes the check costs no extra call. A mended rewrite says **Mended after a check** with what was found, so you can see what changed. Measured on 192 real rewrites, about one in seven needed it, and it took two to seven seconds, usually about three. Codex is not asked a second time, as it takes too long to start. When the mend does not clear it, the row says **Check before sending** and names what was found, and "Send without asking" holds that rewrite for you to read.
+It may not invent files, causes, numbers or limits. What it cannot see, it tells Claude to find out. When a rewrite names a command, file or link that is in nothing the rewriter was shown, drops one you typed, sets a limit you did not type ("the smallest change", "keep the fix to", "don't touch", "don't open", "wait for my yes"), or copies a count of tests from an earlier message, the AI that wrote it gets one chance to mend exactly that: it is told what was found, and the mended rewrite is used only if it passes the same check and differs from the first by at most one sentence for each thing found. This happens once at most, with a wait of at most 8 seconds, and a rewrite that passes the check costs no extra call. A mended rewrite says **Mended after a check** with what was found, so you can see what changed. Measured on 192 real rewrites, about one in seven needed it, and it took two to seven seconds, usually about three. Codex is not asked a second time, as it takes too long to start, and neither is a service with no model named in its settings. When there is no mend, or the mend does not clear it, the row says **Check before sending** and names what was found, and "Send without asking" holds that rewrite for you to read.
 
 **Push further**, on a ready rewrite, asks for a bolder version of the same prompt: a higher bar and the directions a specialist would raise. With Claude picked it comes from a stronger model and takes a few seconds longer. A pushed rewrite always waits for you, whatever your settings, and if the push fails or you cancel it, your first rewrite comes back. A pick from the chat has no Push further: it is meant to stay small. A single word or a short idea, which the chat box would send as typed, goes in the row's own box with **Improve**.
 
-With **Claude** picked, the rewrite is made for the project it is going to. Claude reads that project's `CLAUDE.md` (or `AGENTS.md` where there is none), `README.md`, and whichever of `package.json`, `pyproject.toml`, `Cargo.toml` and `go.mod` it has, its latest commits and its file names, so the rewrite can name your real files, tests and commands. No other file is opened, and the usual names for a file that holds a key or a password (`.env`, `id_rsa`, `secrets.yml`, a `.pem` file and the like) are not even listed. That is a list of names, so an unusual one can still appear, as a name only. Reading a project takes a few hundredths of a second; if it ever takes more than a second and a half, the rewrite is made without the project and the row says so. It picks the project your prompt names, by name ("the shop app" finds `shop-app`) or by path, and then sends that one alone. With none named it takes the project this chat has been working in and the one the session runs in. A folder counts as a project only if it has a `.git`, a package file or a `CLAUDE.md` of its own, so a plain folder is never sent, and neither is your home folder, Desktop, Documents, Downloads, the top of a cloud drive (iCloud Drive, Dropbox, OneDrive, Google Drive), Claude Code's own folder, or a folder that is only a link to one of those. The row says what was used: **Claude used: this chat, my-app**.
+With **Claude** picked, the rewrite is made for the project it is going to. Claude reads that project's `CLAUDE.md` (or `AGENTS.md` where there is none), `README.md`, and whichever of `package.json`, `pyproject.toml`, `Cargo.toml` and `go.mod` it has, its latest commits and its file names, so the rewrite can name your real files, tests and commands. No other file is opened, and the usual names for a file that holds a key or a password (`.env`, `id_rsa`, `secrets.yml`, a `.pem` file, `token.txt`, `passwords.csv`, `.aws/config`, `kubeconfig` and the like) are not even listed. The rule reads the file's name and every folder above it (`secrets/prod.yml`, `.secrets/ca.crt`). A file with one of the usual source or docs endings (`.ts`, `.py`, `.md`, `.html` and the like) is still listed when the only thing against it is the word secret, secrets, credentials, service account or kubeconfig, in its name or in a folder above it (`credentials.ts`, `secret-santa.md`, `src/credentials/LoginForm.tsx`): it is code or words, and only its name is sent. Nothing else in the rule is lifted for such a file: `.env.ts`, `id_rsa.md` and `.aws/notes.md` are not listed. A list of names is never complete, so an unusual one can still appear, as a name only. In a very large project, only the 5,000 file names nearest the top are looked at, and a file past them is still found when your prompt says its whole name. A `.git` that answers for some other repository is not asked: the folder's own files are listed instead, and no commit is read. Reading a project takes a few hundredths of a second; if it ever takes more than a second and a half, the rewrite is made without the project and the row says so. It picks the projects your prompt names, by name ("the shop app" finds `shop-app`) or by path, two at most, and sends only those. With none named it takes the project this chat has been working in and the one the session runs in. A folder counts as a project only if it has a `.git`, a package file or a `CLAUDE.md` of its own, so a plain folder is never sent, and neither is your home folder, Desktop, Documents, Downloads, the top of a cloud drive (iCloud Drive, Dropbox, OneDrive, Google Drive), Claude Code's own folder, or a folder that is itself a link leading somewhere else. A project kept under a parent folder that is a link, such as a `~/work` that lives on another disk, is read as usual. The row says what was used: **Claude used: this chat, my-app**.
 
 The rewrite also fits this chat: Claude rereads the newest messages and any older part that matches your prompt, so "that bug", "number 4 from that list" or "do the same for the others" becomes the bug, the item or the others you actually discussed, and work already done is not asked for again. A message you send while Claude is still working is the one thing it cannot reread: Claude Code does not show those to a plugin. The other AIs see only your prompt, never the chat or the project. Once a chat is five prompts in, the row says so when another AI is picked, with a **Use Claude** button and a **Hide** button.
 
@@ -92,12 +92,82 @@ The rewrite also fits this chat: Claude rereads the newest messages and any olde
 
 Short prompts (under 5 words by default; in Chinese and Japanese, two characters count as one word), slash commands, `!` and `#` lines, prompts with attachments or `@file` mentions, and any prompt typed while another one is being held.
 
+## When a rewrite fails
+
+A failure never holds your prompt back. If the other AI is down, answers with an error, takes too long (Ape-PI gives up by its own clock after 55 seconds, 100 for Codex), or sends back something that is not a rewrite (nothing, a command, a refusal, an introduction with nothing after it, an answer that was cut off, or far too much), your prompt goes to Claude exactly as you typed it, and a notice says why. A setup that stays broken, such as a wrong address or a refused key, says so at every prompt until it is fixed or Ape-PI is set to Off, so you always know the rewrite is not happening. Only what you start from the row itself stays there when it fails, with **Try again**: the row's own box, and **Push further**, which gives your first rewrite back.
+
+**Cancel** puts your prompt back into the chat box and sends nothing. If the box will not take it, it is kept in the row, and if the row is busy with a newer prompt, it is set aside and comes back in the row as soon as that one is sent or discarded. Only if the chat box will not take it and it cannot be kept either, in the row or set aside, does it go to Claude as typed: sent rather than lost.
+
 ## What leaves your machine
 
 Your prompt text goes to the AI you picked, and nowhere else: no files and no conversation history to any AI but Claude. Anything you type in a prompt, secrets included, is read by that service. With Claude picked, Claude also rereads the newest part of this chat and older parts that match your prompt, its words only (no tool output, about 30,000 characters at most), and the project files named above: no other file is opened, only listed by name. With "Send without asking" on, the project is left out, because a project's files can be a stranger's and nobody would read the rewrite first; the chat is still reread, by the Claude this session already runs on and by no other AI. A rewrite that waits for you then says so: **Claude used: this chat, no project, as Send without asking is on**. With Claude or Off selected, nothing goes to anyone new. Codex runs outside your project folder, in its read-only sandbox, with its shell and web search tools off.
 
-What comes back is treated as untrusted text. Characters you cannot see, which could hide instructions from you, are taken out. A rewrite that starts like a command (`/`, `!`, `#`), or is far longer than a rewrite needs, is refused. You see the rewrite before it is sent, unless you turn on "Send without asking". Even then a rewrite waits for you when your prompt was read as an open idea, when it is much longer than what you typed, when it has a **Check before sending** or **Mended after a check** line, or when you asked for it with **Push further**. That setting never applies to Custom, Ollama, LM Studio or Kilo, whose answers always wait for you.
+What comes back is treated as untrusted text. Characters you cannot see, which could hide instructions from you, are taken out. A reply that is not a rewrite is refused, and your prompt goes as typed. You see the rewrite before it is sent, unless you turn on "Send without asking". Even then a rewrite waits for you when one of the checks below holds it, when it has a **Check before sending** or **Mended after a check** line, or when you asked for it with **Push further**. That setting never applies to Custom, Ollama, LM Studio or Kilo, whose answers always wait for you.
+
+## The checks on a rewrite
+
+Every rewrite goes through one fixed list of checks, in this order, before you see it. The list is plain code in `hooks/criteria.ts`, not a second AI call, so it adds no wait.
+
+| Check | What it looks for | What happens |
+| --- | --- | --- |
+| `empty` | The reply has no prompt in it. | The reply is not used. Your prompt goes to Claude as typed, and a notice says why. |
+| `command` | The reply starts like a command (`/`, `!` or `#`). | The same. |
+| `essay` | The reply is longer than four times your prompt plus 4,000 characters. | The same. |
+| `answer` | The reply plainly refuses or apologises ("I can't help with that", "Sorry, …", "I must decline"), whatever marks it opens with, or is one line that ends in a colon: an answer to you, not a prompt for Claude. An apology or a decline is taken for yours only when your own prompt opens with the very same words ("Sorry" for "Sorry", not for "I apologize"), and "I can't help" only when your prompt says somewhere that you can't or cannot do something. Your own "Sorry" followed by a decline or by "I can't help" that you did not type is still a refusal. | The same. |
+| `added` | It names a command, a file path or a link that is not in your prompt or anything the AI was shown. | One mend is asked for, except from Codex or a service with no model named. If there is none, or it does not clear it, the row says **Check before sending**. |
+| `lost` | It dropped a command, a file path or a link that you typed. | The same. |
+| `limit` | It sets a limit on what Claude may do that you did not type. | The same. |
+| `count` | It gives a number of tests that you did not type. | The same. |
+| `size` | It is longer than four times your prompt plus 600 characters. | With "Send without asking" on, it waits for you. |
+| `open` | The AI read your prompt as an open idea and carried it further. | The same. |
+| `fenced` | It has a code block that is not, word for word, in your prompt or anything the AI was shown. The block's first line counts too, unless it is a bare language name. | The same. |
+| `backticks` | It has text in backticks, one or three, of any length, that is not in your prompt or anything the AI was shown. | The same. |
+| `link` | It has an address written with `://`, whatever its scheme or case (https, HTTPS, ftp), that is not in your prompt or anything the AI was shown. An address with no `://` (`mailto:`, `javascript:`) is not seen by this check. | The same. |
+| `mention` | It has an `@mention` or an email address that is not in your prompt or anything the AI was shown. | The same. |
+| `path` | It names a path with a slash or a backslash in it, with or without a file ending, that is not in your prompt or anything the AI was shown. A date, a fraction, one of a short fixed list of word pairs (and/or, pass/fail, before/after and the like) and an escape such as `\n` are not paths. Any other pair of words with a slash is taken for one. | The same. |
+| `unchecked` | It has more text in backticks, links, mentions or paths than could be looked up in your prompt and what the AI was shown in the time one rewrite gets: dozens of long spans with no a-to-z word in them after a very long chat, or one span of tens of thousands of marks. The row says that it could not all be checked. It does not say you did not type it. | The same. |
+| `question-label` | The AI called it a question, and your prompt does not read as one. | The same. |
+| `risky` | It names an action your prompt does not, one that is hard to take back or reaches outside the project: delete, remove, wipe, purge, prune, truncate, erase, overwrite or `rm -rf`; git push, a forced push ("force push", "forced push", "push it with force", `push -f`), `--force` on any command, git clean, `git checkout --`, git restore, a reset or `git reset --hard`; a drop, of a table or database above all; curl or wget, sudo, chmod, chown, kill, rsync, scp or ssh; an install, an installer, adding a package (`npm i`, `yarn add`, `cargo add`, `go get`) or `npx`; send, email, upload, publish, deploy, anything on production, a post to a channel, a tweet, a payment or a transfer of money; credentials, a password, a token, a secret, an API key or `.env`. A word you typed allows that word and no more: a typed "reset" does not allow `git reset --hard`, and a typed "force push" does not allow `--force` on a build. | The same. |
+| `reply` | It opens like a reply to you, not a prompt for Claude: "I can't" with any verb, "Unfortunately", "As an AI", a question back ("Could you clarify"), a request for more ("Please provide"), "Sure!", or a note that nothing needs changing. It may be an honest prompt in your own voice, so it is shown to you and not thrown away. Not when your own prompt opens with the very same words, or, for "I can't", says anywhere that you can't or cannot do something. | The same. |
+| `off-topic` | It shares no word of four letters or more with your prompt, as a refusal or a note to you would. A word of yours counts as shared when a word of the rewrite is it or starts with it ("test" in "tests", not "form" in "information"). | The same. |
+
+The last twelve run on every rewrite, as they cost no wait, but they decide something only with "Send without asking" on. They are strict on purpose: with nobody reading, a good rewrite that waits costs one click. `risky` and `reply` know English words only: the same action or the same reply in another language is not seen by them. When one of them holds a rewrite, the row says **Not sent without asking** and why. Plain prose cannot be fully checked by patterns: a rewrite can still add an instruction in ordinary words that no check here catches, and with "Send without asking" on, nobody reads it first.
+
+## Checking a change
+
+Three commands, in this order, from the plugin's folder:
+
+```
+claude plugin test .
+claude plugin validate .
+python3 check/live.py
+```
+
+1. The tests cover every bad input found so far. They also run the twelve example prompts in `check/examples.ts` through the whole path, with rewrites recorded from real runs: the typed prompt is never lost, a failure sends it on as typed, and what the checks say about each recorded rewrite is pinned.
+2. Validate reads the plugin the way Claude Code will.
+3. The live check asks this machine's Claude for a fresh rewrite of each example, which takes under a minute (`python3 check/live.py 3` makes three of each). It puts every rewrite through the checks, saves the result in `check/runs/`, which git ignores, and prints the counts next to the run before. Rewrites differ from run to run, so read a count that moved a lot and ignore one that moved by one or two.
+
+The examples are for checking only. The instructions are never tuned on them and never quote them, and a prompt that is used for tuning has to leave the file. Nothing in `check/` is loaded by the installed plugin.
 
 ## Settings
 
 Rewrite style (sharpen, tidy, ask), the shortest prompt to improve, "Send without asking", the model each service uses, and the custom AI's address.
+
+## Version history
+
+Two days of building, one line per version. 0.4.0 was the first public release. Git tags mark the versions published here; the ones in between were built and tried on the author's machine.
+
+| Version | Date | What changed |
+| --- | --- | --- |
+| 0.3.0 | 15 Dec 2026 | First working version: another AI rewrites your rough prompt in a row above the prompt box, and you choose Send to Claude, Edit, Send my original or Discard. |
+| 0.4.0 | 15 Dec 2026 | First public release. Install and connect steps, plus a safety pass: a key goes only to its own service, and a rewrite that is a command or far too long is refused. |
+| 0.5.0 | 15 Dec 2026 | With Claude as the rewriter, the rewrite uses your recent chat and the project you are working in, and the row says what it used. |
+| 0.5.1 | 15 Dec 2026 | Claude also rereads older parts of the chat that match your prompt. The short-prompt limit counts Chinese and Japanese text fairly. |
+| 0.5.2 | 16 Dec 2026 | The right project is used: one you name is read, your home folder and plain folders never are, and "number 4 from that list" finds the right item. |
+| 0.6.0 | 16 Dec 2026 | The row shows how your prompt was read, Push further arrives, a rewrite that adds or drops something is mended once, and four more AIs can be connected. |
+| 0.6.1 | 16 Dec 2026 | The check for limits you did not set also catches a rewrite that says to keep the fix inside one named file. |
+| 0.6.2 | 16 Dec 2026 | Files whose names look like keys or passwords are no longer listed to the rewriter, and reading a project gives up after 1.5 seconds. |
+| 0.6.3 | 16 Dec 2026 | A rewording of the rewriter's instructions for questions and follow-ups. One AI service is removed, leaving 20. |
+| 0.6.4 | 16 Dec 2026 | The 0.6.3 rewording is taken back and the instructions read as in 0.6.2. "Skip", "ignore" and "except" count as your own limit only when said of an item. |
+| 0.6.5 | 16 Dec 2026 | The same limit check stops reading "a skip button" or "try/except" as a limit you set. |
+| 0.6.6 | 16 Dec 2026 | A failed rewrite no longer holds your prompt: it goes to Claude as typed, with a notice. A named list of checks decides which rewrites wait for you, and the bad inputs found in a security pass are handled and tested. |
