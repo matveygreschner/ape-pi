@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.6.6",
+  "version": "0.6.7(haha)",
   "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -26,6 +26,12 @@
       "title": "Send without asking",
       "description": "Send the improved prompt to Claude straight away, with no approve step. With Claude as the rewriter, it then rereads this chat but not the project's files. A rewrite still waits for you when your prompt was read as an open idea, or as a question when it does not read as one; when it is much longer than what you typed, shares no word with it, or opens like a reply to you; when it has code, a link, a file path, an @mention or an email address that you did not type and the rewriter was not shown, or more of those than could be checked; when it names a risky action your prompt does not (delete, git push, install, send, pay, a password; English words only); when it has a Check before sending line or was mended after one; after Push further; and always from Custom, Ollama, LM Studio or Kilo. Plain wording cannot be fully checked.",
       "default": false
+    },
+    "learn": {
+      "type": "boolean",
+      "title": "Learn from what you send",
+      "description": "Keeps a record on this computer of what you did with each rewrite (sent it, edited it, sent your original, discarded it): fixed words and small numbers only, never any text. When you mostly change Claude's rewrites of one kind of prompt, one fixed sentence asks Claude to stay closer to your words for that kind. Another AI never gets that sentence or anything else from the record. The Learning button in the row shows the counts and has Forget. Off: nothing is recorded and nothing is adjusted.",
+      "default": true
     },
     "openaiModel": {
       "type": "string",

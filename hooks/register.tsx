@@ -418,8 +418,175 @@ const REPAIR = `A prompt was rewritten for Claude Code, and a check found someth
 - "A count you did not type" is a number of tests that may be copied from earlier. Where it counts the tests that exist today, write "the existing tests" in its place.
 Change nothing else: the same words, order, language and length otherwise. Reply with the mended prompt only, with no Kind or Goal line and no note about what you changed.`
 
-/** What one rewrite waits for: the saved keys, the setup, and the one call. A declaration, as `improve` hands it $. */
-async function ask($: EngineInterface, o: PluginOptions, who: string, text: string, system: string, isPush: boolean, rows?: readonly SessionMessage[]) {
+// What Ape-PI learns from: one record on this computer, in $.store under one key and in no repository. An entry is made when a rewrite reaches its end.
+// It holds words from the lists here and small whole numbers, and never text: no prompt, rewrite, goal, check line, error or name, and no hash of one.
+const RECORD = 'record'
+// Entries kept. The oldest go first.
+const KEEP = 300
+const BYS = ['claude', 'codex', 'openrouter', 'kilo', ...KEYED.map(([id]) => id), ...LOCAL.map(([id]) => id), 'other']
+const KIND_IDS = [...Object.keys(KINDS), 'unknown']
+const ENDS = ['sent', 'edited', 'original', 'discarded', 'pushed', 'failed', 'cancelled', 'unread'] as const
+const PHASES = ['watch', 'trial', 'kept', 'rest'] as const
+// Four choices, made before any outcome existed. They are not measurements, and the README says what each one does.
+/** Counted outcomes of one kind before anything is decided, and the size of each block that is judged. */
+export const MIN = 12
+/** Switched on only when "changed" is ahead of "sent as written" by this many in a block. */
+export const LEAD = 4
+/** Kept only when "changed" falls by this many in the next block, made with the sentence on. */
+export const DROP = 3
+/** After a trial that did not pass, counted outcomes of that kind before it may be tried again. */
+export const REST = 48
+// No rewrite waits this many seconds, and no count is kept past the second number.
+const MOST_SECS = 600
+const MOST_SEEN = 99_999
+
+type End = (typeof ENDS)[number]
+type Entry = { by: string; kind: string; style: string; end: End; doubt: boolean; mended: boolean; adjusted: boolean; typed: number; rewrite: number; sent: number; secs: number }
+type Phase = { phase: (typeof PHASES)[number]; seen: number; changed: number; was: number }
+
+const FRESH: Phase = { phase: 'watch', seen: 0, changed: 0, was: 0 }
+// A stored value is read by its own fields only: "constructor" and "__proto__" are fields every object seems to have.
+const own = (o: object, key: string): unknown => (Object.hasOwn(o, key) ? (o as Record<string, unknown>)[key] : undefined)
+const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && list.includes(v as T)
+const isCount = (v: unknown, most: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= most
+
+/** One stored entry, checked field by field against the lists and the ranges. One field off drops the entry. */
+const entryOf = (v: unknown): Entry | undefined => {
+  if (!v || typeof v !== 'object') return undefined
+  const [by, kind, style, end, doubt, mended, adjusted, typed, rewrite, sent, secs] = ['by', 'kind', 'style', 'end', 'doubt', 'mended', 'adjusted', 'typed', 'rewrite', 'sent', 'secs'].map(key => own(v, key))
+  const isWords = isOneOf(BYS, by) && isOneOf(KIND_IDS, kind) && isOneOf(Object.keys(STYLES), style) && isOneOf(ENDS, end)
+  const isFlags = typeof doubt === 'boolean' && typeof mended === 'boolean' && typeof adjusted === 'boolean'
+
+  return isWords && isFlags && isCount(typed, MAX_CHARS) && isCount(rewrite, MAX_CHARS) && isCount(sent, MAX_CHARS) && isCount(secs, MOST_SECS)
+    ? { by, kind, style, end, doubt, mended, adjusted, typed, rewrite, sent, secs }
+    : undefined
+}
+/** Where one kind stands, as stored. Anything off starts that kind afresh. */
+const phaseOf = (v: unknown): Phase => {
+  if (!v || typeof v !== 'object') return FRESH
+  const [phase, seen, changed, was] = ['phase', 'seen', 'changed', 'was'].map(key => own(v, key))
+  const most = phase === 'kept' ? MOST_SEEN : phase === 'rest' ? REST : MIN
+
+  return isOneOf(PHASES, phase) && isCount(seen, most) && isCount(changed, Math.min(seen, MIN)) && isCount(was, MIN) ? { phase, seen, changed, was } : FRESH
+}
+/**
+ * The record as stored, read the way keys and models are: anything that is not the expected shape is an empty record.
+ * Only the newest KEEP entries are looked at, however many are stored, and only the kinds of the list have a state.
+ */
+export const recordOf = (v: unknown) => {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  const [since, entries, adjust] = ['since', 'entries', 'adjust'].map(key => own(o, key))
+  const states = adjust && typeof adjust === 'object' ? adjust : {}
+
+  return {
+    since: typeof since === 'string' && since.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : '',
+    entries: (Array.isArray(entries) ? entries.slice(-KEEP) : []).flatMap(e => entryOf(e) ?? []),
+    adjust: Object.fromEntries(Object.keys(KINDS).map(kind => [kind, phaseOf(own(states, kind))])),
+  }
+}
+
+/**
+ * Moves one kind's state by one outcome. Only a rewrite the person read and then sent something for counts:
+ * "changed" is edited then sent, or their original sent. Discarded, cancelled, failed, pushed and unread ones count for nothing.
+ * watch: a block of MIN made without the sentence; it goes on trial when "changed" leads by LEAD. trial: the next MIN made with it;
+ * kept when "changed" fell by DROP, else rest. rest: REST outcomes, then watch again. kept stays, and counts on.
+ */
+export const step = (s: Phase, e: Entry): Phase => {
+  const isChanged = e.end === 'edited' || e.end === 'original'
+  if (!isChanged && e.end !== 'sent') return s
+  if (s.phase === 'rest') return s.seen + 1 >= REST ? FRESH : { ...s, seen: s.seen + 1 }
+  if (e.adjusted !== (s.phase !== 'watch')) return s
+  if (s.phase === 'kept') return { ...s, seen: Math.min(s.seen + 1, MOST_SEEN) }
+  const seen = s.seen + 1
+  const changed = s.changed + (isChanged ? 1 : 0)
+  if (seen < MIN) return { ...s, seen, changed }
+  if (s.phase === 'watch') return changed - (seen - changed) >= LEAD ? { phase: 'trial', seen: 0, changed: 0, was: Math.min(changed, MIN) } : FRESH
+
+  return s.was - changed >= DROP ? { phase: 'kept', seen, changed, was: s.was } : { phase: 'rest', seen: 0, changed: 0, was: 0 }
+}
+
+/**
+ * Whether the learned sentence may be added at all, and whether an outcome counts toward it: Claude as the rewriter, learning on, the default style,
+ * and a person reading each rewrite. The sentence says something the record holds, so no other AI is ever sent it: with another AI picked,
+ * the instructions are the same whatever the record says. "Send without asking" sends what it sent before.
+ */
+const adjusts = (o: PluginOptions, who: string) => who === 'claude' && o.learn !== false && o.autoSend !== true && styleNote(str(o.style)) === ''
+/** The one learned sentence. Its only moving part is the kinds' names, which come from the list above and from nowhere else. */
+export const learned = (kinds: readonly string[]) => {
+  const said = Object.keys(KINDS).filter(kind => kinds.includes(kind)).map(kind => KINDS[kind])
+
+  return said.length > 0
+    ? `\n\nWhen the prompt is ${said.join(' or ')}, stay closer than usual to what the person typed, because this person has mostly changed or replaced such rewrites before sending them: keep their own words and the order they gave them in, add only what Claude could not do the job without, and make the rewrite shorter than you otherwise would.`
+    : ''
+}
+/** The kinds the record has the sentence switched on for: none when the store cannot be read or holds anything unexpected. A declaration, as `ask` hands it $. */
+async function learnt($: EngineInterface) {
+  try {
+    const { adjust } = recordOf(await $.store.get(RECORD))
+
+    return Object.keys(KINDS).filter(kind => adjust[kind]?.phase === 'trial' || adjust[kind]?.phase === 'kept')
+  } catch {
+    return []
+  }
+}
+
+// Rewrites whose end is on record already: one entry each, whichever press or hook reports it first.
+const noted = new Set<number>()
+// The rewrite that Edit put in the chat box, until the next prompt shows what became of it.
+let editing: Draft | undefined
+// Prompts whose hook threw, each with its draft: the engine sends them on as typed, and that is written down then.
+const thrown = new Map<string, number>()
+// One write at a time in this session. Two sessions writing at once may lose an entry: there is no lock.
+let writing: Promise<void> = Promise.resolve()
+
+/**
+ * Writes down how one rewrite ended. Called once the prompt has gone where it is going, and never awaited by what sends it:
+ * a store that will not read or write, or anything else that goes wrong here, changes nothing except that nothing is learned.
+ */
+function recordEnd($: EngineInterface, o: PluginOptions, d: Pick<Draft, 'by' | 'original'> & Partial<Draft>, end: End, sent = 0) {
+  if (o.learn === false || (d.id !== undefined && noted.has(d.id))) return writing
+  // Only a rewrite that was there to be read can be sent, edited, replaced, discarded or pushed.
+  if (end !== 'failed' && end !== 'cancelled' && d.status !== 'ready') return writing
+  if (d.id !== undefined) noted.add(d.id)
+  const run = async () => {
+    try {
+      const size = (n: number) => Math.max(0, Math.min(Math.round(n) || 0, MAX_CHARS))
+      const style = Object.hasOwn(STYLES, str(o.style)) ? str(o.style) : 'sharpen'
+      const kind = Object.hasOwn(KINDS, d.kind ?? '') ? (d.kind ?? '') : 'unknown'
+      const secs = Math.max(0, Math.min(Math.round((d.ms ?? 0) / 1000) || 0, MOST_SECS))
+      const entry: Entry = { by: BYS.includes(d.by) ? d.by : 'other', kind, style, end, doubt: Boolean(d.doubt), mended: Boolean(d.mended), adjusted: d.adjusted === true, typed: size(d.original.length), rewrite: size(d.improved?.length ?? 0), sent: size(sent), secs }
+      const rec = recordOf(await $.store.get(RECORD))
+      // Another AI's rewrites, "Send without asking" and another style count nothing toward the sentence: it is added for none of them, and was judged for none.
+      const state = kind !== 'unknown' && adjusts(o, d.by) ? { [kind]: step(rec.adjust[kind] ?? FRESH, entry) } : {}
+      await $.store.set(RECORD, { since: rec.since || new Date(await $.clock.now()).toISOString().slice(0, 10), entries: [...rec.entries, entry].slice(-KEEP), adjust: { ...rec.adjust, ...state } })
+    } catch {
+      // Nothing is learned from this one.
+    }
+  }
+  writing = writing.then(run, run)
+
+  return writing
+}
+/** `went`, with `write` run once the prompt has gone. Never awaited, and a prompt that did not go writes nothing. */
+const after = <T,>(went: T, write: () => unknown) => {
+  void Promise.resolve(went)
+    .then(write)
+    .catch(() => undefined)
+
+  return went
+}
+/** The row's Forget: erases the record's one key, and nothing else. */
+const forget = async ($: EngineInterface) => {
+  const isGone = await $.store.delete(RECORD).then(
+    () => true,
+    () => false,
+  )
+  if (isGone) await update($, setup, s => ({ ...s, isCounting: false }))
+  $.ui.toast(isGone ? 'Ape-PI: the record is erased.' : 'Ape-PI could not erase the record. Press Forget again.')
+}
+
+/** What one rewrite waits for: the saved keys, the setup, and the one call. A declaration, as `improve` hands it $. `switched` stands in for the record when given. */
+async function ask($: EngineInterface, o: PluginOptions, who: string, text: string, system: string, isPush: boolean, rows?: readonly SessionMessage[], switched?: readonly string[]) {
   await refresh($, 'keys', saved)
   const api = apis(o)[who]
   if (api && (api.how !== 'none' ? !api.key : Boolean(api.note) && !saved[who])) {
@@ -431,22 +598,26 @@ async function ask($: EngineInterface, o: PluginOptions, who: string, text: stri
   const listed = api && !api.model ? ((await read($, setup)).models?.[0] ?? '') : ''
   // Pushing further is asked for by hand and is worth a stronger model: it took 7 to 14 seconds when measured, against 2 to 11.
   // The hint that a prompt is a pick goes only where the chat it picks from is shown.
+  // The one learned sentence, for the kinds the record has it switched on for, and for Claude alone: the record is not read at all for another AI.
+  // Never on a push, which asks for more and not less.
+  const kinds = isPush || !adjusts(o, who) ? [] : (switched ?? (await learnt($)))
+  const full = system + learned(kinds)
   const got: { text: string; shown?: string; saw?: string } =
-    who === 'claude' ? await askClaude($, system, text, o.autoSend !== true, isPush ? 'sonnet' : 'haiku', pointsBack(text) ? NARROW : '', rows) : { text: await (api ? askApi($, api, system, text, listed) : askCodex($, system, text)) }
+    who === 'claude' ? await askClaude($, full, text, o.autoSend !== true, isPush ? 'sonnet' : 'haiku', pointsBack(text) ? NARROW : '', rows) : { text: await (api ? askApi($, api, full, text, listed) : askCodex($, full, text)) }
 
-  return { ...got, api, listed }
+  return { ...got, api, listed, kinds }
 }
 
 /**
- * One rewrite, checked: what the row shows and what decides whether it may go unread. `rows` stands in for the chat when given.
+ * One rewrite, checked: what the row shows and what decides whether it may go unread. `rows` stands in for the chat when given, and `switched` for the kinds the record has the learned sentence on for.
  * It and the helpers it hands $ to are declarations, not arrows: check/probe.ts imports it, and the engine follows $ past an import only into those.
  */
-export async function improve($: EngineInterface, o: PluginOptions, who: string, text: string, isPush = false, rows?: readonly SessionMessage[]) {
+export async function improve($: EngineInterface, o: PluginOptions, who: string, text: string, isPush = false, rows?: readonly SessionMessage[], switched?: readonly string[]) {
   const style = str(o.style)
   const system = INSTRUCTIONS + (isPush ? PUSH : styleNote(style))
   const by = names(o)[who] ?? who
   // The plugin's own limit on all a prompt waits for, the reads before the call as much as the call. An answer that comes later is dropped.
-  const got = await within($, (who === 'codex' ? CODEX_MS : CHAT_MS) + OWN_MS, ask($, o, who, text, system, isPush, rows), undefined)
+  const got = await within($, (who === 'codex' ? CODEX_MS : CHAT_MS) + OWN_MS, ask($, o, who, text, system, isPush, rows, switched), undefined)
   if (!got) throw failure(`${by} took too long to answer, so it was not used.`)
   const { api, listed } = got
   const { kind, goal, answer } = head(clean(got.text))
@@ -482,7 +653,7 @@ export async function improve($: EngineInterface, o: PluginOptions, who: string,
   // Why this rewrite would not be sent with nobody reading it. Looked at only when "Send without asking" is on.
   const hold = clean(final.filter(f => f.does === 'hold').map(f => f.says).join('; '))
 
-  return { answer: isMended ? mended : answer, saw: got.saw, kind, goal, doubt: isMended ? '' : doubt, mended: isMended ? doubt : '', hold, fired: final.map(f => f.id) }
+  return { answer: isMended ? mended : answer, saw: got.saw, kind, goal, doubt: isMended ? '' : doubt, mended: isMended ? doubt : '', hold, fired: final.map(f => f.id), adjusted: got.kinds.includes(kind) }
 }
 
 const isConnected = (who: string, o: PluginOptions, s: Setup) => {
@@ -692,8 +863,8 @@ const start = async ($: EngineInterface, o: PluginOptions, original: string, isP
     // Whichever loses the race still settles later, with nobody waiting for it.
     work.catch(() => undefined)
     gone.catch(() => undefined)
-    const { answer, saw, kind, goal, doubt, mended, hold } = await Promise.race([work, gone])
-    done = { ...base, status: 'ready', improved: answer, ...(saw ? { saw } : {}), ...(kind ? { kind } : {}), ...(goal ? { goal } : {}), ...(doubt ? { doubt } : {}), ...(mended ? { mended } : {}), ...(hold ? { hold } : {}), ms: (await $.clock.now()) - id }
+    const { answer, saw, kind, goal, doubt, mended, hold, adjusted } = await Promise.race([work, gone])
+    done = { ...base, status: 'ready', improved: answer, ...(saw ? { saw } : {}), ...(kind ? { kind } : {}), ...(goal ? { goal } : {}), ...(doubt ? { doubt } : {}), ...(mended ? { mended } : {}), ...(hold ? { hold } : {}), ...(adjusted ? { adjusted } : {}), ms: (await $.clock.now()) - id }
   } catch (err) {
     const said = clean(err instanceof Error ? err.message : String(err))
     done = { ...base, status: 'failed', error: (err instanceof Error && 'isKey' in err ? said : clip(said, 160)) || 'The rewrite failed.' }
@@ -713,7 +884,7 @@ const start = async ($: EngineInterface, o: PluginOptions, original: string, isP
 }
 
 /** Sends `text` to Claude for the draft `d`. The draft goes only once Claude has taken it, and a second press does nothing. */
-const send = async ($: EngineInterface, d: Draft, text: string) => {
+const send = async ($: EngineInterface, o: PluginOptions, d: Draft, text: string, end: End) => {
   // A row drawn before its prompt went to Claude may still show Send: the press sends nothing and empties the row.
   if (sent.has(d.id)) return void (await update($, draft, now => (now?.id === d.id ? null : now)))
   // The hook that started this draft has not answered yet: it sends the prompt itself, or leaves the row to the person. Until then a press sends nothing.
@@ -728,6 +899,7 @@ const send = async ($: EngineInterface, d: Draft, text: string) => {
   const entered = await $.prompt.submit({ text, asUser: true }).catch(() => undefined)
   const isIn = entered !== undefined && entered.drop === undefined
   await update($, draft, now => (now?.id !== d.id ? now : isIn ? null : { ...d, error: 'Claude did not take it. Try again.' }))
+  if (isIn) void recordEnd($, o, d, end, text.length)
   await offerBack($)
 }
 
@@ -769,12 +941,17 @@ const noteDepth = async ($: EngineInterface) => {
 const fromBox = async ($: EngineInterface, o: PluginOptions, text: string) => {
   if (!text.trim()) return
   // A row taken by another prompt meanwhile, or a rewrite that cannot start, gives the prompt back like a cancelled one.
+  let isBegun = false
   const d = await read($, draft)
-    .then(now => (live(now) ? undefined : start($, o, text)))
-    .catch(() => undefined)
+    .then(now => (live(now) ? undefined : ((isBegun = true), start($, o, text))))
+    .catch(() => null)
   // No hook stands behind this prompt for the engine to send it on: with the box, the row and the set-aside list all refusing, it is sent from here, not lost.
-  if (!d) await giveBack($, text).catch(() => $.prompt.submit({ text, asUser: true }))
-  else if (canAuto(o, d)) await send($, d, d.improved)
+  if (!d) {
+    await giveBack($, text).catch(() => $.prompt.submit({ text, asUser: true }))
+    // A rewrite that began and was cancelled. A row that was taken, or one that could not take the result, began or ended none.
+    if (isBegun && d === undefined) void recordEnd($, o, { by: await read($, provider).catch(() => 'off'), original: text }, 'cancelled')
+  } else if (d.status === 'failed') void recordEnd($, o, d, 'failed')
+  else if (canAuto(o, d)) await send($, o, d, d.improved, 'unread')
 }
 
 /** The row's Push further: the same prompt again, bolder, in place of the ready draft `d`. A second press, or one after Send, does nothing. */
@@ -788,7 +965,7 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
   if (!isMine) return
   // A pushed rewrite adds the most, so it is never sent from here: it waits to be read.
   const pushed = await start($, o, d.original, true).catch(() => null)
-  if (pushed?.status === 'ready') return
+  if (pushed?.status === 'ready') return void recordEnd($, o, d, 'pushed')
   // A push that failed, could not start or was cancelled costs nothing: the first rewrite is back, unless another prompt is held by now.
   const error = pushed ? `Push further did not work. ${pushed.error ?? ''}` : pushed === null ? 'Push further did not work.' : 'Push further was cancelled.'
   let isBack = false
@@ -797,6 +974,9 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
 
     return isBack ? { ...d, error } : now
   })
+  // The push itself ended as a failure or a cancel. The first rewrite is still open: its own end is written down when it comes.
+  if (pushed) void recordEnd($, o, pushed, 'failed')
+  else if (pushed === undefined) void recordEnd($, o, { by: d.by, original: d.original }, 'cancelled')
   // The row was taken meanwhile: the prompt waits its turn like any other that found the row busy.
   if (!isBack) await update($, aside, list => [...list, d.original]).then(() => offerBack($))
 }
@@ -832,11 +1012,14 @@ const setView = async ($: EngineInterface, next: View) => {
   await $.store.set('view', next)
 }
 
-const edit = async ($: EngineInterface, d: Draft) => {
+const edit = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
   const text = d.improved || d.original
   const { isFilled } = await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))
   if (!isFilled) return $.ui.toast('The chat box is busy. Close what is open there, then press Edit again.')
   await update($, passNext, () => text)
+  // An earlier rewrite still waiting in the box is replaced by this one, unsent.
+  if (editing) void recordEnd($, o, editing, 'discarded')
+  editing = d.status === 'ready' ? d : undefined
   await clear($)
 }
 
@@ -893,7 +1076,11 @@ export const register: Register = (on, options) => {
     const edited = await read($, passNext)
     if (edited) {
       await update($, passNext, () => '')
-      if (isAbout(e.text, edited)) return next(e)
+      // What became of the rewrite that Edit put in the box: sent as it stood, sent changed, or dropped for another prompt.
+      const was = editing
+      editing = undefined
+      if (isAbout(e.text, edited)) return after(next(e), () => was && recordEnd($, options, was, e.text.trim() === was.improved ? 'sent' : 'edited', e.text.length))
+      if (was) void recordEnd($, options, was, 'discarded')
     }
     if (!isWorthImproving(e.text, options) || live(await read($, draft))) return next(e)
 
@@ -906,6 +1093,7 @@ export const register: Register = (on, options) => {
       if (sent.has(id)) return next(e)
       if (!d) {
         const where = await giveBack($, e.text)
+        void recordEnd($, options, { id, by: who, original: e.text }, 'cancelled')
 
         return { drop: `Ape-PI: cancelled. Your prompt is ${where === 'box' ? 'back in the box' : where === 'row' ? 'kept in the row above the prompt box' : 'kept, and comes back in the row above the prompt box once the prompt there is done'}.` }
       }
@@ -915,19 +1103,20 @@ export const register: Register = (on, options) => {
         const why = d.error ?? 'The rewrite failed.'
         $.ui.toast(`Ape-PI: ${why}${/[.!?]$/.test(why) ? '' : '.'} Your prompt went to Claude as typed.`)
 
-        return next(e)
+        return after(next(e), () => recordEnd($, options, d, 'failed', e.text.length))
       }
       const isUnchanged = d.status === 'ready' && d.improved === e.text.trim()
       if (isUnchanged || canAuto(options, d)) {
         await letGo($, id)
 
-        return next({ ...e, text: d.improved })
+        return after(next({ ...e, text: d.improved }), () => recordEnd($, options, d, 'unread', d.improved.length))
       }
 
       return { drop: 'Ape-PI is holding your prompt. Choose what to send in the row above the prompt box.' }
     } catch (err) {
       // What this hook started is let go before the engine sends the prompt on.
       await letGo($, id)
+      thrown.set(e.text, id)
       throw err
     } finally {
       // Only its own entry: the same words typed again meanwhile are a newer hook's, which may still be running.
@@ -944,8 +1133,11 @@ export const register: Register = (on, options) => {
       await update($, draft, now => (now?.id === id ? null : now)).catch(() => undefined)
     }
     await offerBack($).catch(() => undefined)
+    // The rewrite did not come in time, or its hook threw: the prompt goes as typed, which is a failed rewrite's end.
+    const lost = id ?? thrown.get(e.text)
+    thrown.delete(e.text)
 
-    return next(e)
+    return after(next(e), async () => lost !== undefined && recordEnd($, options, { id: lost, by: await read($, provider), original: e.text }, 'failed', e.text.length))
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -1021,8 +1213,47 @@ export const register: Register = (on, options) => {
           label={v.isSolo ? 'Show other plugins' : 'Hide other plugins'}
           onPress={() => setView($, { isMini: false, isSolo: !v.isSolo })}
         />
+        <Text> </Text>
+        <Button key="learning" plain label={s.isCounting ? 'Hide learning' : 'Learning'} onPress={() => update($, setup, now => ({ ...now, isCounting: !now.isCounting }))} />
       </Box>,
     ]
+
+    // The record as plain counts, drawn here for the person alone: every number comes from the record, and none is a rate.
+    if (s.isCounting) {
+      const rec = options.learn === false ? undefined : await $.store.get(RECORD).then(recordOf, () => undefined)
+      const count = (end: End, kind?: string) => (rec?.entries ?? []).filter(x => x.end === end && (kind === undefined || x.kind === kind)).length
+      const lit = Object.keys(KINDS).filter(kind => rec?.adjust[kind]?.phase === 'trial' || rec?.adjust[kind]?.phase === 'kept')
+      rows.push(
+        <Text dimColor>
+          {options.learn === false
+            ? 'Learning is off in the settings: nothing is recorded and nothing is adjusted.'
+            : !rec
+              ? 'The record could not be read.'
+              : rec.entries.length === 0
+                ? 'Nothing is on record yet. It is kept on this computer only.'
+                : `What you did with each rewrite, counted on this computer since ${rec.since}. It does not say a rewrite helped: Send is also the easy choice, and Ape-PI cannot see what Claude made of it.`}
+        </Text>,
+        ...KIND_IDS.filter(kind => rec?.entries.some(x => x.kind === kind)).map(kind => (
+          <Text>
+            {(Object.hasOwn(KINDS, kind) && KINDS[kind]) || 'a prompt'}: {count('sent', kind)} sent as written, {count('edited', kind)} edited, {count('original', kind)} your original sent, {count('discarded', kind)} discarded
+          </Text>
+        )),
+        ...(rec && rec.entries.length > 0 ? [<Text dimColor>Also: {count('pushed')} pushed further, {count('failed')} failed, {count('cancelled')} cancelled, {count('unread')} sent without being read.</Text>] : []),
+        ...lit.map(kind => (
+          <Text dimColor>
+            Staying closer to your words is on for {KINDS[kind]}, {rec?.adjust[kind]?.phase === 'trial' ? `on trial for ${MIN} outcomes` : 'and kept'}: {rec?.adjust[kind]?.seen} so far.
+          </Text>
+        )),
+        ...(rec && lit.length === 0 ? [<Text dimColor>No wording is adjusted{adjusts(options, who) ? '' : ', and none is while another AI rewrites, "Send without asking" is on or the style is not sharpen'}.</Text>] : []),
+        ...(rec && lit.length > 0 && !adjusts(options, who)
+          ? [<Text dimColor>It is not added as things are set now: only with Claude as the rewriter, "Send without asking" off and the style sharpen. Another AI is never sent it.</Text>]
+          : []),
+        <Box>
+          <Button key="forget" label="Forget" onPress={() => void forget($)} />
+          <Text dimColor> erases this record and nothing else.</Text>
+        </Box>,
+      )
+    }
 
     if (s.isNaming && apis(options)[who]) {
       rows.push(
@@ -1057,19 +1288,19 @@ export const register: Register = (on, options) => {
         ...(isReady && d.error ? [<Text color="red">{d.error}</Text>] : []),
         <Box>
           {d.status === 'ready' ? (
-            <Button key="send" label="Send to Claude" variant="primary" onPress={() => void send($, d, d.improved)} />
+            <Button key="send" label="Send to Claude" variant="primary" onPress={() => void send($, options, d, d.improved, 'sent')} />
           ) : (
             <Button key="retry" label="Try again" onPress={() => void retry($, options, d)} />
           )}
           <Text> </Text>
-          <Button key="edit" label="Edit" onPress={() => edit($, d)} />
+          <Button key="edit" label="Edit" onPress={() => edit($, options, d)} />
           <Text> </Text>
           {/* The same prompt again, taken as far as it will go. A pick from the chat is meant to stay small, whatever the rewriter called it. */}
           {isReady && d.kind !== 'follow-up' && !pointsBack(d.original) ? <Button key="push" label="Push further" onPress={() => void push($, options, d)} /> : <Text> </Text>}
           <Text> </Text>
-          <Button key="original" label="Send my original" onPress={() => void send($, d, d.original)} />
+          <Button key="original" label="Send my original" onPress={() => void send($, options, d, d.original, 'original')} />
           <Text> </Text>
-          <Button key="discard" label="Discard" onPress={() => clear($)} />
+          <Button key="discard" label="Discard" onPress={() => clear($).then(() => void recordEnd($, options, d, 'discarded'))} />
           {d.ms === undefined ? <Text> </Text> : <Text dimColor>  {all[d.by] ?? d.by}, {(d.ms / 1000).toFixed(1)} s</Text>}
         </Box>,
       )
@@ -1169,10 +1400,11 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column">
         <Text color="red">Ape-PI could not draw its row. Your prompt is kept.</Text>
+        {/* This row shows no rewrite, so nothing sent from it counts as a choice against one that was read: the prompt went as typed after a failure. */}
         <Box>
-          {held.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => clear($)} /> : <Button key="original" label="Send my original" onPress={() => void send($, held, held.original)} />}
+          {held.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => clear($)} /> : <Button key="original" label="Send my original" onPress={() => void send($, options, held, held.original, 'failed')} />}
           <Text> </Text>
-          <Button key="discard" label="Discard" onPress={() => clear($)} />
+          <Button key="discard" label="Discard" onPress={() => clear($).then(() => void recordEnd($, options, held, 'discarded'))} />
         </Box>
       </Box>
     )

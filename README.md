@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.6" src="https://img.shields.io/badge/version-0.6.6-1d1d1f">
+  <img alt="Version 0.6.7(haha)" src="https://img.shields.io/badge/version-0.6.7%28haha%29-1d1d1f">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -102,6 +102,8 @@ A failure never holds your prompt back. If the other AI is down, answers with an
 
 Your prompt text goes to the AI you picked, and nowhere else: no files and no conversation history to any AI but Claude. Anything you type in a prompt, secrets included, is read by that service. With Claude picked, Claude also rereads the newest part of this chat and older parts that match your prompt, its words only (no tool output, about 30,000 characters at most), and the project files named above: no other file is opened, only listed by name. With "Send without asking" on, the project is left out, because a project's files can be a stranger's and nobody would read the rewrite first; the chat is still reread, by the Claude this session already runs on and by no other AI. A rewrite that waits for you then says so: **Claude used: this chat, no project, as Send without asking is on**. With Claude or Off selected, nothing goes to anyone new. Codex runs outside your project folder, in its read-only sandbox, with its shell and web search tools off.
 
+The record of what you did with each rewrite (see "Learning from what you send") stays on this computer and is sent to no one. Its only trace is whether one fixed sentence is in the instructions, and that sentence is added only with Claude picked as the rewriter: the Claude this session already runs on, which already has this chat. The sentence names a kind of prompt and says that you have mostly changed or replaced such rewrites. Another AI never gets it, or any other trace of the record: with any other AI picked, the instructions are the same whatever the record holds.
+
 What comes back is treated as untrusted text. Characters you cannot see, which could hide instructions from you, are taken out. A reply that is not a rewrite is refused, and your prompt goes as typed. You see the rewrite before it is sent, unless you turn on "Send without asking". Even then a rewrite waits for you when one of the checks below holds it, when it has a **Check before sending** or **Mended after a check** line, or when you asked for it with **Push further**. That setting never applies to Custom, Ollama, LM Studio or Kilo, whose answers always wait for you.
 
 ## The checks on a rewrite
@@ -133,6 +135,31 @@ Every rewrite goes through one fixed list of checks, in this order, before you s
 
 The last twelve run on every rewrite, as they cost no wait, but they decide something only with "Send without asking" on. They are strict on purpose: with nobody reading, a good rewrite that waits costs one click. `risky` and `reply` know English words only: the same action or the same reply in another language is not seen by them. When one of them holds a rewrite, the row says **Not sent without asking** and why. Plain prose cannot be fully checked by patterns: a rewrite can still add an instruction in ordinary words that no check here catches, and with "Send without asking" on, nobody reads it first.
 
+## Learning from what you send
+
+Ape-PI keeps a record, on this computer only, of what you did with each rewrite: sent it as written, edited it and then sent it, sent your original, discarded it, pushed it further or cancelled it, and whether a rewrite failed or went out without being read. **Learning** in the row shows the counts. **Forget**, next to them, erases the record and nothing else. With the setting "Learn from what you send" off, nothing is recorded and nothing is adjusted.
+
+The counts say what you did. They do not say a rewrite helped: Send is also the easy choice, and Ape-PI cannot see what Claude made of the prompt.
+
+An entry holds one word each from fixed lists (the AI that rewrote, as one of the built-in ones or "other"; how the prompt was read; the style; what you did), three yes-or-no marks (a check line, a mend, the sentence below was on), three lengths in characters (typed, rewrite, sent) and the seconds the rewrite took. It never holds text: no prompt, no rewrite, no goal, no error message, no file, folder, project or model name, and no fingerprint of one. The record has one date, the day it began, and nothing finer than a day. It keeps the newest 300 entries, in the plugin's own store, outside every project. Two sessions that end a rewrite at the same moment may lose one of the two entries: there is no lock.
+
+One thing is adjusted from the record, and only with Claude picked as the rewriter. When you mostly edit or replace Claude's rewrites of one kind of prompt (a follow-up, a task, an open idea or a question), Claude's instructions gain one fixed sentence for that kind:
+
+> When the prompt is a task, stay closer than usual to what the person typed, because this person has mostly changed or replaced such rewrites before sending them: keep their own words and the order they gave them in, add only what Claude could not do the job without, and make the rewrite shorter than you otherwise would.
+
+The rule that switches it on and off is plain counting. Its four numbers are named in `hooks/register.tsx`, and they are choices, not measurements.
+
+- Only a rewrite by Claude that you read and then sent something for counts: sent as written, edited and then sent, or your original sent. "Changed" is the last two. Discarded, cancelled, failed, pushed and unread rewrites count for nothing. What you do with another AI's rewrites is recorded and shown in the counts, and counts for nothing here.
+- After 12 such outcomes of one kind (`MIN`), the sentence is switched on for that kind if changed is ahead of sent as written by at least 4 (`LEAD`), which is 8 of the 12 or more. If not, the count starts again.
+- The sentence is then on trial for the next 12 outcomes of that kind. It stays only if changed is lower by at least 3 (`DROP`) than in the 12 that switched it on. If not, it is switched off and not tried again for that kind until 48 more outcomes have come in (`REST`).
+- Until the first 12 are in, nothing is adjusted, and the instructions are the ones every user gets.
+
+Twelve is a small block, so chance plays a part. By arithmetic on these four numbers, not by measurement: for someone who changes between half and three quarters of their rewrites, and on whom the sentence has no effect at all, a first block of 12 would still end with the sentence switched on and then kept about one time in ten.
+
+That sentence is all learning does. It never relaxes a check, never changes "Send without asking" or what waits under it, and never switches the rewriter, the style or which prompts get rewritten. With "Send without asking" on, or a style other than sharpen, the sentence is not added and nothing is counted toward it. **Push further** never gets it. Another AI never gets it either: nothing of the record is looked at when its instructions are put together, so they are the same whatever the record holds. The sentence is fixed text in the code, with the kind's name from a fixed list: nothing you typed and nothing from the record is put into the instructions.
+
+What was measured, on 17 Dec 2026: twelve prompts that are kept out of this repo and were never used for tuning, three rewrites of each by this machine's Claude (Haiku) without the sentence and three with it on for the prompt's kind. Taking the middle one of each three, the rewrite was shorter against what was typed on 9 of the 12 prompts with the sentence on, and longer on 3. The checks `added`, `lost` and `limit` fired on 8 of the 36 rewrites without it and on 1 of the 36 with it. None of the 72 failed. That is one run, and rewrites differ from run to run. It shows that the sentence makes Claude's rewrites stay closer to what was typed. No other AI was measured, which is one more reason none gets the sentence. It does not show that you will send more rewrites as written: that was not measured, and the trial above is how it is found out on your own machine.
+
 ## Checking a change
 
 Three commands, in this order, from the plugin's folder:
@@ -145,17 +172,17 @@ python3 check/live.py
 
 1. The tests cover every bad input found so far. They also run the twelve example prompts in `check/examples.ts` through the whole path, with rewrites recorded from real runs: the typed prompt is never lost, a failure sends it on as typed, and what the checks say about each recorded rewrite is pinned.
 2. Validate reads the plugin the way Claude Code will.
-3. The live check asks this machine's Claude for a fresh rewrite of each example, which takes under a minute (`python3 check/live.py 3` makes three of each). It puts every rewrite through the checks, saves the result in `check/runs/`, which git ignores, and prints the counts next to the run before. Rewrites differ from run to run, so read a count that moved a lot and ignore one that moved by one or two.
+3. The live check asks this machine's Claude for a fresh rewrite of each example, which takes under a minute (`python3 check/live.py 3` makes three of each). It puts every rewrite through the checks, saves the result in `check/runs/`, which git ignores, and prints the counts next to the run before. Rewrites differ from run to run, so read a count that moved a lot and ignore one that moved by one or two. With `--learned` (`python3 check/live.py 3 --learned`) it makes a second pass with the learned sentence on for each example's kind, and prints both passes and on how many examples the rewrite came out shorter against what was typed. It never reads your own record. `--set file.json` runs another list of prompts in place of the examples.
 
 The examples are for checking only. The instructions are never tuned on them and never quote them, and a prompt that is used for tuning has to leave the file. Nothing in `check/` is loaded by the installed plugin.
 
 ## Settings
 
-Rewrite style (sharpen, tidy, ask), the shortest prompt to improve, "Send without asking", the model each service uses, and the custom AI's address.
+Rewrite style (sharpen, tidy, ask), the shortest prompt to improve, "Send without asking", "Learn from what you send", the model each service uses, and the custom AI's address.
 
 ## Version history
 
-Two days of building, one line per version. 0.4.0 was the first public release. Git tags mark the versions published here; the ones in between were built and tried on the author's machine.
+Three days of building, one line per version. 0.4.0 was the first public release. Git tags mark the versions published here; the ones in between were built and tried on the author's machine.
 
 | Version | Date | What changed |
 | --- | --- | --- |
@@ -171,3 +198,4 @@ Two days of building, one line per version. 0.4.0 was the first public release. 
 | 0.6.4 | 16 Dec 2026 | The 0.6.3 rewording is taken back and the instructions read as in 0.6.2. "Skip", "ignore" and "except" count as your own limit only when said of an item. |
 | 0.6.5 | 16 Dec 2026 | The same limit check stops reading "a skip button" or "try/except" as a limit you set. |
 | 0.6.6 | 16 Dec 2026 | A failed rewrite no longer holds your prompt: it goes to Claude as typed, with a notice. A named list of checks decides which rewrites wait for you, and the bad inputs found in a security pass are handled and tested. |
+| 0.6.7(haha) | 17 Dec 2026 | A record, kept on your computer only, of what you did with each rewrite, with its counts and Forget in the row. When you mostly change Claude's rewrites of one kind of prompt, one fixed sentence asks Claude to stay closer to your words. Another AI never gets it. |

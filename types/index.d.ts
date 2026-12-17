@@ -19,6 +19,8 @@ export type Draft = {
   mended?: string
   /** Why the rewrite is not sent with nobody reading it, when "Send without asking" is on: what the stricter entries of the criteria list found. */
   hold?: string
+  /** Whether the one learned sentence was in the instructions for this rewrite's kind. */
+  adjusted?: boolean
 }
 
 /** What is connected. Keys themselves are never kept in session state. */
@@ -40,6 +42,8 @@ export type Setup = {
   isDeep?: boolean
   /** The person hid the notice that says so, for this session. */
   isTipHidden?: boolean
+  /** The row shows the record's counts and its Forget button. */
+  isCounting?: boolean
 }
 
 /** How much room the row takes. Kept in $.store, so the next session starts the same way. */
