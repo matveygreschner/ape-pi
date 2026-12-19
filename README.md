@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.8" src="https://img.shields.io/badge/version-0.6.8-1d1d1f">
+  <img alt="Version 0.6.9" src="https://img.shields.io/badge/version-0.6.9-1d1d1f">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -119,6 +119,8 @@ Every rewrite goes through one fixed list of checks, in this order, before you s
 | `added` | It names a command, a file path or a link that is not in your prompt or anything the AI was shown. | One mend is asked for, except from Codex or a service with no model named. If there is none, or it does not clear it, the row says **Check before sending**. |
 | `lost` | It dropped a command, a file path or a link that you typed. | The same. |
 | `limit` | It sets a limit on what Claude may do that you did not type. | The same. |
+| `ask` | It tells Claude to stop, wait or ask you something, and you did not ask for that. Not looked at in the "ask" style. | The same, and if the mend leaves one in, plain code cuts it out. |
+| `renamed` | Your own word for a command, a page or a place ("show it in list") is gone, or the rewrite doubts it. | As for `added`. |
 | `count` | It gives a number of tests that you did not type. | The same. |
 | `size` | It is longer than four times your prompt plus 600 characters. | With "Send without asking" on, it waits for you. |
 | `open` | The AI read your prompt as an open idea and carried it further. | The same. |
@@ -201,3 +203,4 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.6 | 16 Dec 2026 | A failed rewrite no longer holds your prompt: it goes to Claude as typed, with a notice. A named list of checks decides which rewrites wait for you, and the bad inputs found in a security pass are handled and tested. |
 | 0.6.7(haha) | 17 Dec 2026 | A record, kept on your computer only, of what you did with each rewrite, with its counts and Forget in the row. When you mostly change Claude's rewrites of one kind of prompt, one fixed sentence asks Claude to stay closer to your words. Another AI never gets it. |
 | 0.6.8 | 18 Dec 2026 | A limit you type without the apostrophe ("dont touch the tests yet") is now read as yours. Before, the check took it for one the rewrite had added and the mend removed it. `check/loop.py` is new: every example prompt has a written goal in `check/goals.json`, and each rewrite gets a score from 0 to 100 against it. |
+| 0.6.9 | 19 Dec 2026 | A rewrite no longer tells Claude to stop, wait or ask you when you did not. It keeps your own word for a thing even where the README names it otherwise, and treats what a README says as a guess to check in the code. A format agreed in the chat is no longer taken for something made up. |
