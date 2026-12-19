@@ -123,11 +123,13 @@ const STOPS = [
   /\bwait for (?:my|a|the) (?:answer|reply|response|decision|choice)\b/i,
   /\b(?:tell|show) me\b[^\n]{0,80}\bbefore (?:going (?:further|on|ahead)|writing (?:any )?code|changing anything|you (?:go|continue|start|begin|change|write|build))\b/i,
 ]
+// "If it is not stored, say so rather than guess" ends a job unbuilt. In an answer to a question it is honesty, so a question may have it.
+const NO_GUESS = /\bif\b[^\n]*\b(?:say so|tell me)\b[^\n]*\b(?:rather than|instead of|without|do not|don['’]?t) guess/i
 // The person asked to be asked, or set the condition for stopping.
 const OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b/i
-const stopsIn = (typed: string, answer: string) => (OWN_STOP.test(typed) ? [] : parts(answer).filter(said => !typed.includes(said) && STOPS.some(stop => stop.test(said))))
+const stopsIn = (typed: string, answer: string, kind: string) => (OWN_STOP.test(typed) ? [] : parts(answer).filter(said => !typed.includes(said) && (STOPS.some(stop => stop.test(said)) || (kind !== 'question' && NO_GUESS.test(said)))))
 /** The rewrite without its unasked stops and questions, for when the mend did not take them out. The sentence goes whole. */
-export const withoutStops = (typed: string, answer: string) => stopsIn(typed, answer).reduce((text, said) => {
+export const withoutStops = (typed: string, answer: string, kind: string) => stopsIn(typed, answer, kind).reduce((text, said) => {
   const at = text.indexOf(said)
 
   return text.slice(0, at) + text.slice(at + said.length).replace(/^[ \t]+/, '')
@@ -147,7 +149,7 @@ const renamedIn = (typed: string, answer: string) =>
       return !first || DOUBTED.test(first)
     })
     .slice(0, 3)
-// A command counts as shown when each of its words is: `npm run studio` comes from a script named "studio".
+// A command counts as shown when each of its words is: `npm run studio` comes from a script named "studio", and the format `shelf: have/minimum` from `name: have/minimum` in the chat.
 const RUNNERS = /^(npm|npx|pnpm|yarn|bun|run|make|git|python3?|pip|node|cargo|go|sh|bash|cd|ls)$/
 // What the looks ran out on counts as there: the check line is read by a person and may only say what is so.
 // The checks before a rewrite goes unread look at the same text and count it as not shown.
@@ -155,7 +157,7 @@ const notIn = (text: string) => {
   let seen: Seen | undefined
   const has = (t: string) => holds((seen ??= seenIn(text.toLowerCase().replace(/(^|[\s`'"(])\.\//g, '$1'))), t.toLowerCase()) ?? true
 
-  return (t: string) => !has(t) && t.split(/\s+/).some(word => /[a-z0-9]/i.test(word) && !RUNNERS.test(word) && !has(word))
+  return (t: string) => !has(t) && t.split(/\s+/).map(trimEnd).some(word => /[a-z0-9]/i.test(word) && !RUNNERS.test(word) && !has(word))
 }
 
 // A refusal where a prompt for Claude was asked for: an apology or a decline, or "I can't" with a word about helping. The typed prompt then goes to Claude as it is.
@@ -341,7 +343,7 @@ export const CRITERIA: readonly Criterion[] = [
   // A question is told to say that nothing is to be changed, and the "ask" style to wait for answers: those limits are asked for.
   { id: 'limit', does: 'flag', about: 'It sets a limit on what Claude may do that you did not type ("the smallest fix", "do not touch", "wait for my yes").', says: found => `A limit you did not type: ${found.join(' and ')}`, finds: r => limitsIn(r.typed, r.answer, r.kind !== 'question' && r.style !== 'ask') },
   // The "ask" style is the person's own choice to be asked first.
-  { id: 'ask', does: 'flag', about: 'It tells Claude to stop, wait or ask you something, and you did not ask for that.', says: found => `A stop or a question you did not ask for: ${found.join(' and ')}`, finds: r => (r.style === 'ask' ? [] : stopsIn(r.typed, r.answer).map(said => `"${clip(said, 120)}"`)) },
+  { id: 'ask', does: 'flag', about: 'It tells Claude to stop, wait or ask you something, and you did not ask for that.', says: found => `A stop or a question you did not ask for: ${found.join(' and ')}`, finds: r => (r.style === 'ask' ? [] : stopsIn(r.typed, r.answer, r.kind).map(said => `"${clip(said, 120)}"`)) },
   { id: 'renamed', does: 'flag', about: 'It dropped or doubted your own word for a command, a page or a place ("show it in list").', says: found => `Your own word is gone or doubted: ${found.join(', ')}.`, finds: r => renamedIn(r.typed, r.answer) },
   // How many tests there are is copied from an earlier message more often than any other number, and is old by then.
   {

@@ -4771,7 +4771,7 @@ for (const x of EXAMPLES.recorded) {
     expect(Boolean(await texts(ui, /^Check before sending/))).toBe(found.some(f => f.does === 'flag' && f.id !== 'ask'))
     await ui.press({ key: x.draw === 1 ? 'send' : 'original' })
     // The mend never answers here, so a stop nobody asked for is cut by the plugin.
-    expect(r.entered).toEqual([x.draw === 1 ? withoutStops(p.prompt, x.rewrite) : p.prompt])
+    expect(r.entered).toEqual([x.draw === 1 ? withoutStops(p.prompt, x.rewrite, x.kind) : p.prompt])
   })
 
   test(`example ${x.id}, recorded rewrite ${x.draw}, with Send without asking: it goes unread only when no criterion holds it, and the typed prompt is never lost`, { options: { autoSend: true } }, async ($, on) => {
@@ -6743,4 +6743,14 @@ test('the instructions ask for no question and no stop, and treat a doc as a cla
   expect(INSTRUCTIONS).not.toMatch(/It asks only what the person alone can know/)
   expect(INSTRUCTIONS).toMatch(/never tell Claude to stop, wait or ask/i)
   expect(INSTRUCTIONS).toMatch(/their own word for a thing/)
+})
+
+test('a format agreed in the chat and fitted to the request is not called made up; "if it is missing, say so rather than guess" is a stop', () => {
+  const shown = 'It prints one line per item, as `name: have/minimum` in grams.\n\nno per shelf not per item, add up whats on the shelf. otherwise yes go'
+  const ids = (answer: string) => judge({ typed: M_GO, shown, answer, kind: 'follow-up', style: '' }).map(f => f.id)
+  expect(ids('Build the shelf check. Print one line per shelf, as `shelf: have/minimum` in grams.')).not.toContain('added')
+  expect(ids('Build the shelf check. Print it with `shelf: --porcelain`.')).toContain('added')
+  expect(ids('Build the shelf check. If the project does not hold a shelf minimum, find out and say so in your report rather than guessing.')).toContain('ask')
+  expect(ids('Build the shelf check. Profile it rather than guessing.')).not.toContain('ask')
+  expect(M_ids('how does the import decide what a track is', 'How does the import decide what a track is? If the code does not settle it, say so rather than guessing.', 'question')).not.toContain('ask')
 })

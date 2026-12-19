@@ -653,7 +653,7 @@ export async function improve($: EngineInterface, o: PluginOptions, who: string,
   const isMended = mended.length >= answer.length / 3 && said.filter(part => !is.has(part)).length <= named && now.filter(part => !was.has(part)).length <= named && second.every(f => f.does === 'hold')
   // A stop nobody asked for never goes out: what the mend left in is cut here.
   const kept = isMended ? mended : answer
-  const cut = first.some(f => f.id === 'ask') ? withoutStops(text, kept) : kept
+  const cut = first.some(f => f.id === 'ask') ? withoutStops(text, kept, kind) : kept
   const isCut = cut !== '' && cut !== kept
   const final = isCut ? seen(cut) : isMended ? second : first
   const isClean = isMended || (isCut && final.every(f => f.does === 'hold'))
