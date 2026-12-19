@@ -13,7 +13,7 @@ With no --set it runs the twelve examples of check/examples.ts against check/goa
 which git ignores. With --set it needs --out, a folder outside this repository: a set of your own stays out of it.
 A set file may carry its own "goals"; --goals names another file.
 
---variant tries a change without touching the source: {"name": "...", "edits": [{"file": "hooks/register.tsx",
+--variant tries a change without touching the source: {"name": "...", "edits": [{"file": "hooks/instructions.ts",
 "find": "...", "replace": "..."}]}. Each "find" must stand exactly once in that file of the temporary copy.
 
 The judge is the code in this file and asks no model, so one rewrite always gets the same score. A goal is a sentence

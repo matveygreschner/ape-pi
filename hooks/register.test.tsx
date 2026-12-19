@@ -1,7 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import { EXAMPLES } from '../check/examples'
 import { CRITERIA, judge, withoutStops } from './criteria'
-import { DROP, INSTRUCTIONS, LEAD, MIN, REST, learned, recordOf, step, styleNote } from './register'
+import { INSTRUCTIONS, styleNote } from './instructions'
+import { DROP, LEAD, MIN, REST, learned, recordOf, step } from './register'
 
 const BAND = {
   plugin: 'ape-pi',

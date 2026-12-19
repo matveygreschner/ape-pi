@@ -115,7 +115,7 @@ function flatten(dir: string) {
     .replace(/^\/var(?=\/home(\/|$))/, '')
 }
 // Claude Code's own folder holds a CLAUDE.md, and every chat ever had: a session inside it does not make it a project.
-const isOff = (flat: string) => flat.length < 2 || !flat.startsWith('/') || TOO_HIGH.test(flat) || /\/\.claude$/i.test(flat)
+const isOff = (flat: string) => flat.length < 2 || !flat.startsWith('/') || TOO_HIGH.test(flat) || /\/\.(?:claude|codex)$/i.test(flat)
 // Whether `inner` is `outer` or a folder under it. A Mac finds /users/me too.
 const isUnder = (inner: string, outer: string) => outer.length > 1 && (inner.toLowerCase() === outer.toLowerCase() || inner.toLowerCase().startsWith(`${outer.toLowerCase()}/`))
 /** Where the session runs, as it is named and as it really is: what a link may lead back into. */

@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.9" src="https://img.shields.io/badge/version-0.6.9-1d1d1f">
+  <img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-1d1d1f">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -39,6 +39,31 @@ claude plugin install ape-pi --marketplace matveygreschner/ape-pi
 In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `matveygreschner/ape-pi`, then **Add plugin**. Installed at the user scope, it loads in every Claude Code session on that computer: terminal, desktop app and IDE.
 
 It works straight away: a row appears above the prompt box, set to **Claude**. Type a prompt as usual. The rewrite shows above the prompt box next to what you wrote, and you choose **Send to Claude**, **Edit**, **Send my original** or **Discard**. All settings are optional.
+
+## In Codex
+
+Ape-PI also works in OpenAI's Codex. Codex gives a plugin no row to draw in, so you approve by typing. On a Mac with the ChatGPT app it needs nothing else. Elsewhere it needs Node 22.18 or newer. It has not been tried on Windows.
+
+```
+codex plugin marketplace add matveygreschner/ape-pi
+codex plugin add ape-pi@ape-pi
+```
+
+If the terminal does not know `codex`, the ChatGPT app on a Mac has it: put `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex` in its place. Restart the app afterwards.
+
+Codex runs no plugin hook until you have looked at it: open `/hooks` in the terminal, or **Settings > Hooks** in the desktop app, and trust Ape-PI's. Then type a rough prompt as usual. It is held, the rewrite is shown, and you answer:
+
+| You type | What Codex gets |
+| --- | --- |
+| `send` (or `yes`, `ok`) | The rewrite. |
+| `send, but <your change>` | The rewrite and your change, which wins where the two disagree. |
+| `original` | Your prompt as you typed it. |
+| `discard` | Nothing. |
+| Anything else | That, as a new prompt. The held one is dropped. |
+
+`ape-pi` shows the settings. `ape-pi off` and `ape-pi on` switch it, `ape-pi tidy`, `ask` and `sharpen` set the style, and `ape-pi claude` or `ape-pi codex` picks the AI that rewrites. Codex is the default: it runs on your own account, with no tools, and gets your prompt, this chat and the project's docs and file names. Claude needs the `claude` command and gets your prompt only.
+
+The held prompt is kept in a file only you can read, until your next prompt in that chat, or for a day. `codex exec`, subagents and automations are never held, as nobody is there to answer. A failed rewrite sends your prompt as typed. Not in the Codex version: the other AIs, Push further, Send without asking, the mend and the learning record.
 
 ## Connecting another AI
 
@@ -172,6 +197,8 @@ claude plugin validate .
 python3 check/live.py
 ```
 
+The Codex version has its own two: `node codex/check.ts` runs its tests, with the same recorded rewrites the Claude tests use, and `node codex/live.ts 3` asks this machine's Codex for fresh ones.
+
 1. The tests cover every bad input found so far. They also run the twelve example prompts in `check/examples.ts` through the whole path, with rewrites recorded from real runs: the typed prompt is never lost, a failure sends it on as typed, and what the checks say about each recorded rewrite is pinned.
 2. Validate reads the plugin the way Claude Code will.
 3. The live check asks this machine's Claude for a fresh rewrite of each example, which takes under a minute (`python3 check/live.py 3` makes three of each). It puts every rewrite through the checks, saves the result in `check/runs/`, which git ignores, and prints the counts next to the run before. Rewrites differ from run to run, so read a count that moved a lot and ignore one that moved by one or two. With `--learned` (`python3 check/live.py 3 --learned`) it makes a second pass with the learned sentence on for each example's kind, and prints both passes and on how many examples the rewrite came out shorter against what was typed. It never reads your own record. `--set file.json` runs another list of prompts in place of the examples.
@@ -204,3 +231,4 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.7(haha) | 17 Dec 2026 | A record, kept on your computer only, of what you did with each rewrite, with its counts and Forget in the row. When you mostly change Claude's rewrites of one kind of prompt, one fixed sentence asks Claude to stay closer to your words. Another AI never gets it. |
 | 0.6.8 | 18 Dec 2026 | A limit you type without the apostrophe ("dont touch the tests yet") is now read as yours. Before, the check took it for one the rewrite had added and the mend removed it. `check/loop.py` is new: every example prompt has a written goal in `check/goals.json`, and each rewrite gets a score from 0 to 100 against it. |
 | 0.6.9 | 19 Dec 2026 | A rewrite no longer tells Claude to stop, wait or ask you when you did not. It keeps your own word for a thing even where the README names it otherwise, and treats what a README says as a guess to check in the code. A format agreed in the chat is no longer taken for something made up. |
+| 0.7.0 | 19 Dec 2026 | Ape-PI for Codex: a rough prompt is held, the rewrite is shown, and you answer `send`, `send, but <your change>`, `original` or `discard`. The instructions and the checks are shared with the Claude Code version, which works as before. |

@@ -7,7 +7,7 @@
 // hooks/criteria.ts say about it ("fired"). It is not an expected model answer. The next real rewrite will read
 // differently, and that is fine.
 //
-// The instructions in hooks/register.tsx are never tuned on these prompts and never quote them. A prompt that is
+// The instructions in hooks/instructions.ts are never tuned on these prompts and never quote them. A prompt that is
 // used to tune the instructions has to leave this file.
 //
 // Everything after the next line is plain JSON, so check/live.py reads it too. Keep it so: double quotes, no comments.
