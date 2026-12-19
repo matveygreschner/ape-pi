@@ -6668,3 +6668,11 @@ test('0.6.7 Forget that the store refuses says so, and leaves the record and its
   expect(await texts(ui, /^a task: 2 sent as written/)).toBeDefined()
   await ui.unmount()
 })
+
+test('a limit typed without the apostrophe ("dont touch the tests yet") is the person\'s own, not an added one', () => {
+  const answer = 'Switch to option A. Do not edit anything under tests/, even if a test now fails.'
+  const ids = (typed: string) => judge({ typed, shown: typed, answer, kind: 'task', style: '' }).map(f => f.id)
+
+  expect(ids('actually do option A instead, but dont touch the tests yet')).not.toContain('limit')
+  expect(ids('actually do option A instead')).toContain('limit')
+})

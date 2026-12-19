@@ -86,16 +86,16 @@ const holds = ({ all, at }: Seen, t: string): boolean | undefined => {
 const SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:(?:to|inside|within)\b|in `?[\w/-]*\w\.\w)/i
 const KEPT = /\bkeep\b[^\n]{0,60}\b(?:unchanged|intact|untouched|as (?:it is|they are|is))\b/i
 const HELD = /\bwait for (?:my|a|the) (?:yes|go-ahead|approval|ok|okay|confirmation)\b/i
-const BARRED = /\b(?:don['’]t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete)\b/i
+const BARRED = /\b(?:don['’]?t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete)\b/i
 const LEFT = /\bleave\b[^\n]{0,60}\b(?:alone|unchanged|untouched|as (?:it is|they are|is))\b/i
 // Files Claude may not open: the one limit that a question, or the "ask" style, is never told to set, so it is looked for in every rewrite.
 // It comes from a rule the person gave for earlier work in the chat, which Claude can see there and which is not part of this prompt.
-const SHUT = /\b(?:don['’]t|do not|never) (?:open|read)\b/i
+const SHUT = /\b(?:don['’]?t|do not|never) (?:open|read)\b/i
 // A prompt that sets a limit itself ("just the cancel one", "leave the rest", "skip the others", "don't touch the styles") has it written out as "don't touch the others" or "keep the styles unchanged": that one is theirs.
 // Were it called an added limit, the mend would take the person's own limit out of the rewrite.
 // "skip", "ignore", "except" and "hold off" set a limit too ("skip tests for now", "everything except the header"), unless the word is a name: "a", "an", "the", a quote mark or a slash stands right before it ("a skip button", "the Skip for now link", "try/except").
 // The price, taken knowingly: a prompt that says what the program does ("users can skip onboarding", "a python except clause") counts as setting a limit, and the check stays quiet for it. That is the lesser mistake of the two.
-const OWN = /\b(?:only|just|leave|rest|nothing else|don['’]t|do not|never|keep|without)\b|(?<!\b(?:an?|the)\s+|["'“”‘’`\/])\b(?:skip|ignore|hold\s+off|except)\b/i
+const OWN = /\b(?:only|just|leave|rest|nothing else|don['’]?t|do not|never|keep|without)\b|(?<!\b(?:an?|the)\s+|["'“”‘’`\/])\b(?:skip|ignore|hold\s+off|except)\b/i
 // A person who asked for a small fix themselves ("tiny fix, nothing big") set that size.
 const SMALL = /\b(?:small|smallest|tiny|minimal|minimum|little)\b/i
 // "If the logic is right, say so and do not change the code" narrows nothing: it is what checking a suspicion means. "If the fix is right, do not touch any other file" does narrow.

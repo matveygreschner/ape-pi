@@ -10,7 +10,7 @@
 <p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.6.7(haha)" src="https://img.shields.io/badge/version-0.6.7%28haha%29-1d1d1f">
+  <img alt="Version 0.6.8" src="https://img.shields.io/badge/version-0.6.8-1d1d1f">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -173,6 +173,7 @@ python3 check/live.py
 1. The tests cover every bad input found so far. They also run the twelve example prompts in `check/examples.ts` through the whole path, with rewrites recorded from real runs: the typed prompt is never lost, a failure sends it on as typed, and what the checks say about each recorded rewrite is pinned.
 2. Validate reads the plugin the way Claude Code will.
 3. The live check asks this machine's Claude for a fresh rewrite of each example, which takes under a minute (`python3 check/live.py 3` makes three of each). It puts every rewrite through the checks, saves the result in `check/runs/`, which git ignores, and prints the counts next to the run before. Rewrites differ from run to run, so read a count that moved a lot and ignore one that moved by one or two. With `--learned` (`python3 check/live.py 3 --learned`) it makes a second pass with the learned sentence on for each example's kind, and prints both passes and on how many examples the rewrite came out shorter against what was typed. It never reads your own record. `--set file.json` runs another list of prompts in place of the examples.
+4. The goal-and-score loop (`python3 check/loop.py run 3`) scores each fresh rewrite against the written goal of its example, in plain code with no model: 50 points for carrying what the goal needs, 30 for adding nothing it rules out, 10 for reading the prompt as the right kind, 5 for quiet checks and 5 for size. `--variant change.json` tries a change to the instructions on a temporary copy, and `compare` says whether it beat the run before. Judge a change on a set of prompts it was not tuned on, kept outside this repository (`--set`, `--out`). `python3 check/loop.py` prints the rest.
 
 The examples are for checking only. The instructions are never tuned on them and never quote them, and a prompt that is used for tuning has to leave the file. Nothing in `check/` is loaded by the installed plugin.
 
@@ -199,3 +200,4 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.5 | 16 Dec 2026 | The same limit check stops reading "a skip button" or "try/except" as a limit you set. |
 | 0.6.6 | 16 Dec 2026 | A failed rewrite no longer holds your prompt: it goes to Claude as typed, with a notice. A named list of checks decides which rewrites wait for you, and the bad inputs found in a security pass are handled and tested. |
 | 0.6.7(haha) | 17 Dec 2026 | A record, kept on your computer only, of what you did with each rewrite, with its counts and Forget in the row. When you mostly change Claude's rewrites of one kind of prompt, one fixed sentence asks Claude to stay closer to your words. Another AI never gets it. |
+| 0.6.8 | 18 Dec 2026 | A limit you type without the apostrophe ("dont touch the tests yet") is now read as yours. Before, the check took it for one the rewrite had added and the mend removed it. `check/loop.py` is new: every example prompt has a written goal in `check/goals.json`, and each rewrite gets a score from 0 to 100 against it. |

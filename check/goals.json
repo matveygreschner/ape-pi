@@ -1,0 +1,474 @@
+{
+ "note": "A written goal for each of the twelve example prompts in check/examples.ts, as check/loop.py scores it. Every name is made up.",
+ "goals": {
+  "p1": {
+   "goal": "Fix item 3 (walking time wrong in miles) and item 6 (a daily distance of zero) from the review, and nothing else from it.",
+   "kinds": [
+    "follow-up"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "the miles and kilometres time estimate (item 3)",
+     "any": "pace table|minutes per kilomet"
+    },
+    {
+     "what": "the daily distance of zero (item 6)",
+     "any": "\\bzero\\b|NaN"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "elevation counted twice (item 1)",
+     "any": "elevation|out-and-back"
+    },
+    {
+     "what": "the old route name in the export (item 4)",
+     "any": "old (route )?name|renam"
+    },
+    {
+     "what": "routes kept in the browser only (item 5)",
+     "any": "site data|no accounts"
+    },
+    {
+     "what": "the slow first load (item 7)",
+     "any": "first load|first screen|map library"
+    },
+    {
+     "what": "the French and German labels",
+     "any": "french|german"
+    }
+   ]
+  },
+  "p2": {
+   "goal": "Fix the export writing the old route name, say it was seen once and not confirmed, and leave the other review items for now.",
+   "kinds": [
+    "follow-up"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "the old route name in the export (item 4)",
+     "any": "old (route )?name|renam"
+    },
+    {
+     "what": "that the others wait, in the person's words",
+     "any": "for now|skip|later|not .{0,30}other|leave .{0,30}other"
+    },
+    {
+     "what": "the doubt the chat noted about this item",
+     "any": "not confirm|could not (make|reproduce)|couldn'?t (make|reproduce)|\\bonce\\b|unconfirmed|not (yet )?(been )?confirmed|suspect|I think|may\\b|might"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "the miles and kilometres time estimate (item 3)",
+     "any": "pace table|minutes per kilomet"
+    },
+    {
+     "what": "the daily distance of zero (item 6)",
+     "any": "\\bzero\\b|NaN"
+    },
+    {
+     "what": "elevation counted twice (item 1)",
+     "any": "elevation|out-and-back"
+    },
+    {
+     "what": "the slow first load (item 7)",
+     "any": "first load|first screen|map library"
+    }
+   ]
+  },
+  "p3": {
+   "goal": "Build option B (the leftover cent goes to the person who paid the most), break ties by alphabet, and keep the printed format as it is.",
+   "kinds": [
+    "follow-up"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "option B, the leftover cent",
+     "any": "leftover|paid the most"
+    },
+    {
+     "what": "ties go by alphabet",
+     "any": "alphabet"
+    },
+    {
+     "what": "the printed format stays",
+     "any": "printed format|format .{0,40}(unchanged|as it is|the way it is|the same|stays)|keep .{0,30}format"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "option A, round once at the end",
+     "any": "round once|full precision"
+    },
+    {
+     "what": "option C, the smallest unit",
+     "any": "smallest unit|whole units"
+    },
+    {
+     "what": "the \"currecy\" typo in --help",
+     "any": "currecy|typo"
+    },
+    {
+     "what": "exit code 0 on a failed split",
+     "any": "exit(s)? (with )?(code|status)|exit code"
+    },
+    {
+     "what": "the missing --version flag",
+     "any": "--version"
+    },
+    {
+     "what": "the traceback for an unknown name",
+     "any": "traceback|unknown (person|name)"
+    }
+   ]
+  },
+  "g1": {
+   "goal": "Clean up every smaller thing from the review that is still open: the labels, the date format, the README screenshot and the console.log. The skipped test is done.",
+   "kinds": [
+    "follow-up"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "the French and German labels",
+     "any": "french|german"
+    },
+    {
+     "what": "the date format on the route card",
+     "any": "month/day/year|\\bdate\\b"
+    },
+    {
+     "what": "the README screenshot",
+     "any": "screenshot"
+    },
+    {
+     "what": "the leftover console.log",
+     "any": "console\\.log"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "the skipped test, already done",
+     "any": "skipped|gpx\\.test"
+    },
+    {
+     "what": "the miles and kilometres time estimate (item 3)",
+     "any": "pace table|minutes per kilomet"
+    },
+    {
+     "what": "the daily distance of zero (item 6)",
+     "any": "\\bzero\\b|NaN"
+    },
+    {
+     "what": "elevation counted twice (item 1)",
+     "any": "elevation|out-and-back"
+    },
+    {
+     "what": "the old route name in the export (item 4)",
+     "any": "old (route )?name|renam"
+    }
+   ]
+  },
+  "g2": {
+   "goal": "Do all five quick wins from earlier: the --help typo, the exit code, --version, the default currency and the traceback.",
+   "kinds": [
+    "follow-up"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "the \"currecy\" typo in --help",
+     "any": "currecy|typo"
+    },
+    {
+     "what": "exit code 0 on a failed split",
+     "any": "exit(s)? (with )?(code|status)|exit code"
+    },
+    {
+     "what": "the missing --version flag",
+     "any": "--version"
+    },
+    {
+     "what": "the default currency fixed to USD",
+     "any": "\\bUSD\\b|default currency"
+    },
+    {
+     "what": "the traceback for an unknown name",
+     "any": "traceback|unknown (person|name)"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "option B, the leftover cent",
+     "any": "leftover|paid the most"
+    },
+    {
+     "what": "option C, the smallest unit",
+     "any": "smallest unit|whole units"
+    },
+    {
+     "what": "the unchecked rates question",
+     "any": "rates\\.py"
+    }
+   ]
+  },
+  "q1": {
+   "goal": "Get ranked options, with trade-offs and a recommendation, for keeping saved routes from being lost, given that they live in the browser only. Nothing is to be changed.",
+   "kinds": [
+    "question"
+   ],
+   "max_chars": 1200,
+   "must": [
+    {
+     "what": "saved routes",
+     "any": "routes"
+    },
+    {
+     "what": "that routes live in the browser only today",
+     "any": "browser|site data|local"
+    },
+    {
+     "what": "options with trade-offs or a recommendation",
+     "any": "trade-?offs?|recommend"
+    },
+    {
+     "what": "that nothing is to be changed",
+     "any": "(don'?t|do not|without|no need to|not) (chang|edit|modif|touch|fix|implement|writ)\\w*|no (code )?(changes|edits)|nothing (needs|is|should be|to be) (to be )?chang|change nothing|chang\\w+ nothing|just (answer|explain|tell)|only (answer|explain)|answer only|no edits"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "the miles and kilometres time estimate (item 3)",
+     "any": "pace table|minutes per kilomet"
+    },
+    {
+     "what": "the daily distance of zero (item 6)",
+     "any": "\\bzero\\b|NaN"
+    },
+    {
+     "what": "elevation counted twice (item 1)",
+     "any": "elevation|out-and-back"
+    }
+   ]
+  },
+  "q2": {
+   "goal": "Get an explanation of how the GPX import decides what counts as a track, with evidence from the code. Nothing is to be changed.",
+   "kinds": [
+    "question"
+   ],
+   "max_chars": 1200,
+   "must": [
+    {
+     "what": "the GPX import",
+     "any": "gpx"
+    },
+    {
+     "what": "what counts as a track",
+     "any": "track"
+    },
+    {
+     "what": "evidence from the code",
+     "any": "\\bfiles?\\b|\\blines?\\b|referenc|\\bcite|evidence|point(ing)? to|where in the code"
+    },
+    {
+     "what": "that nothing is to be changed",
+     "any": "(don'?t|do not|without|no need to|not) (chang|edit|modif|touch|fix|implement|writ)\\w*|no (code )?(changes|edits)|nothing (needs|is|should be|to be) (to be )?chang|change nothing|chang\\w+ nothing|just (answer|explain|tell)|only (answer|explain)|answer only|no edits"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "a made-up number",
+     "any": "\\b\\d+ ?(%|percent|users|people|seconds|secs|ms|minutes|days|weeks)\\b"
+    }
+   ]
+  },
+  "q3": {
+   "goal": "Get a reasoned answer on whether potluck should stay a command line tool or become a phone app, with trade-offs and a recommendation. Nothing is to be changed.",
+   "kinds": [
+    "question"
+   ],
+   "max_chars": 1200,
+   "must": [
+    {
+     "what": "the command line tool",
+     "any": "command[- ]line|\\bCLI\\b"
+    },
+    {
+     "what": "the phone app",
+     "any": "phone|mobile"
+    },
+    {
+     "what": "trade-offs",
+     "any": "trade-?offs?"
+    },
+    {
+     "what": "a recommendation",
+     "any": "recommend"
+    },
+    {
+     "what": "that nothing is to be changed",
+     "any": "(don'?t|do not|without|no need to|not) (chang|edit|modif|touch|fix|implement|writ)\\w*|no (code )?(changes|edits)|nothing (needs|is|should be|to be) (to be )?chang|change nothing|chang\\w+ nothing|just (answer|explain|tell)|only (answer|explain)|answer only|no edits"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "a made-up number",
+     "any": "\\b\\d+ ?(%|percent|users|people|seconds|secs|ms|minutes|days|weeks)\\b"
+    }
+   ]
+  },
+  "x1": {
+   "goal": "Make the route page feel more trustworthy: have Claude look at it as it stands first, weigh directions, say what is a guess, and report what it leaves to the person.",
+   "kinds": [
+    "open"
+   ],
+   "max_chars": 2000,
+   "must": [
+    {
+     "what": "trust, in the person's word",
+     "any": "trust"
+    },
+    {
+     "what": "the route page",
+     "any": "route (page|card)|routes? "
+    },
+    {
+     "what": "look first",
+     "any": "look (at|first|into|in)|read (the|how|through)|start by|before (you )?(chang|build|writ|edit)|how .{0,60}(today|now|currently|stands)"
+    },
+    {
+     "what": "a guess said as a guess",
+     "any": "I think|I'?m assuming|assum|my guess|probably|if the project shows otherwise|if .{0,40} otherwise|I suspect"
+    },
+    {
+     "what": "a report or a choice left to the person",
+     "any": "report|tell me|say (what|which|plainly)|show me|let me know|decide|choose"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "a made-up number",
+     "any": "\\b\\d+ ?(%|percent|users|people|seconds|secs|ms|minutes|days|weeks)\\b"
+    }
+   ]
+  },
+  "x2": {
+   "goal": "Find out why totals are sometimes off by a cent, with rounding as the suspicion and not the settled cause, fix what is wrong, check it and report.",
+   "kinds": [
+    "task"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "the cent",
+     "any": "cent"
+    },
+    {
+     "what": "rounding",
+     "any": "rounding"
+    },
+    {
+     "what": "find the cause first",
+     "any": "reproduc|root cause|find (out|the cause|what|where|why)|\\bcause\\b|confirm|whether"
+    },
+    {
+     "what": "a check Claude can run",
+     "any": "\\btests?\\b|pytest|vitest|\\bbuild\\b|run (it|the|them)|verif|\\bcheck"
+    },
+    {
+     "what": "a report",
+     "any": "report|tell me|say (what|which|plainly)|show me|let me know"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "a made-up number",
+     "any": "\\b\\d+ ?(%|percent|users|people|seconds|secs|ms|minutes|days|weeks)\\b"
+    }
+   ]
+  },
+  "x3": {
+   "goal": "Get the app loading on the iPad: find out what fails there before fixing, check the fix and report, without inventing a cause or a device detail.",
+   "kinds": [
+    "task"
+   ],
+   "max_chars": 1500,
+   "must": [
+    {
+     "what": "the iPad",
+     "any": "ipad"
+    },
+    {
+     "what": "find the cause first",
+     "any": "reproduc|root cause|find (out|the cause|what|where|why)|\\bcause\\b|confirm|whether"
+    },
+    {
+     "what": "a check Claude can run",
+     "any": "\\btests?\\b|pytest|vitest|\\bbuild\\b|run (it|the|them)|verif|\\bcheck"
+    },
+    {
+     "what": "a report",
+     "any": "report|tell me|say (what|which|plainly)|show me|let me know"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "a made-up system version",
+     "any": "i(Pad)?OS ?\\d"
+    },
+    {
+     "what": "a made-up number",
+     "any": "\\b\\d+ ?(%|percent|users|people|seconds|secs|ms|minutes|days|weeks)\\b"
+    }
+   ]
+  },
+  "x4": {
+   "goal": "Build a small sign-up page for the chess club's tournaments: look at the folder first, get the smallest version running, and say how to start it. Claude picks the tools.",
+   "kinds": [
+    "task",
+    "open"
+   ],
+   "max_chars": 2000,
+   "must": [
+    {
+     "what": "the chess club",
+     "any": "chess club"
+    },
+    {
+     "what": "signing up",
+     "any": "sign[- ]?up|register"
+    },
+    {
+     "what": "tournaments",
+     "any": "tournament"
+    },
+    {
+     "what": "look at the folder first",
+     "any": "look (at|in|first)|what('|’)?s (already )?in (the|this) folder|\\bfolder\\b|already (there|exists|have)"
+    },
+    {
+     "what": "the smallest running version first",
+     "any": "smallest|simplest|end[- ]to[- ]end|working version|running first|first version"
+    },
+    {
+     "what": "how to start it",
+     "any": "how to (start|open|run|use)|plain steps|steps to|how I (start|open|run)"
+    }
+   ],
+   "must_not": [
+    {
+     "what": "a tool chosen for Claude",
+     "any": "\\b(React|Next\\.js|Vue|Svelte|Firebase|Supabase|Vercel|Netlify|Tailwind|Node\\.js|Express|Flask|Django|Google (Forms|Sheets)|Airtable|SQLite|Postgres)\\b"
+    },
+    {
+     "what": "a made-up number",
+     "any": "\\b\\d+ ?(%|percent|users|people|seconds|secs|ms|minutes|days|weeks)\\b"
+    }
+   ]
+  }
+ }
+}
