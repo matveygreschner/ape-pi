@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EXAMPLES } from '../check/examples'
-import { CRITERIA, judge } from './criteria'
+import { CRITERIA, judge, withoutStops } from './criteria'
 import { DROP, INSTRUCTIONS, LEAD, MIN, REST, learned, recordOf, step, styleNote } from './register'
 
 const BAND = {
@@ -2446,7 +2446,7 @@ test('the instructions carry what helps a person who has never prompted: proof, 
     'a test that fails before the fix and passes after it',
     'the command it ran and what that showed',
     'how the person can see the result for themselves',
-    'each with the answer Claude would pick',
+    'Claude settles with the answer it would pick, and names that choice in its report',
     'gets the smallest version running from end to end first and shows that it runs, then builds the rest of the idea on it: that is an order of work, not a limit',
     'in plain steps how to start it, what they should see, and what it would add next',
     'build on what belongs to the same thing, and start in a folder of its own beside anything unrelated',
@@ -3393,7 +3393,7 @@ test('odd chat rows (no text, a number for text, odd tool calls) do not stop Cla
     rows = [row('user', 'use the Stripe webhook in billing.ts'), odd, row('assistant', 'Done. NEWEST')]
     sent.prompt = ''
     await $.session.start(START)
-    await $.prompt.submit(typed('now do the same for refunds'))
+    await $.prompt.submit(typed('now do the same with refunds'))
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     const send = await ui.find({ type: 'Button', key: 'send' })
     const failed = await ui.find({ type: 'Text', text: /TypeError|Cannot|undefined|not a function/ })
@@ -3411,7 +3411,7 @@ test('a null row in the chat does not stop Claude from rewriting, and the normal
   on('session.messages', () => ({ value: [row('user', 'use the Stripe webhook in billing.ts'), null, row('assistant', 'Done. NEWEST')] }) as never)
   const sent = asked(on)
   await $.session.start(START)
-  await $.prompt.submit(typed('now do the same for refunds'))
+  await $.prompt.submit(typed('now do the same with refunds'))
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const shown = await ui.find({ type: 'Text', text: /TypeError|Cannot|undefined|not a function|null/ })
   const send = await ui.find({ type: 'Button', key: 'send' })
@@ -4614,6 +4614,8 @@ const K_CASES: Record<string, [fires: Partial<typeof K_PLAIN>, quiet: Partial<ty
   added: [{ answer: 'Find the bug on the login page. Run `npm run nope` first.' }, { answer: 'Find the bug on the login page. Run `npm run nope` first.', shown: '"scripts": { "nope": "vitest" }' }],
   lost: [{ typed: 'fix the bug in src/login.ts please', answer: 'Find the login bug and fix it.' }, { typed: 'fix the bug in src/login.ts please', answer: 'Find the bug in src/login.ts and fix it.' }],
   limit: [{ answer: 'Find the bug on the login page. Do not touch the tests.' }, { typed: `${ROUGH}, and do not touch the tests`, answer: 'Find the bug on the login page. Do not touch the tests.' }],
+  ask: [{ answer: 'Find the bug on the login page. If the cause is unclear, stop and ask me.' }, { typed: `${ROUGH}, ask me if the cause is unclear`, answer: 'Find the bug on the login page. If the cause is unclear, stop and ask me.' }],
+  renamed: [{ typed: 'fix the sorting bug in list', answer: 'Fix the sorting bug in `show`.' }, { typed: 'fix the sorting bug in list', answer: 'Fix the sorting bug in `list`.' }],
   count: [{ answer: 'Find the bug on the login page and keep the 162 existing tests passing.' }, { typed: `${ROUGH}, all 162 tests must pass`, answer: 'Find the bug on the login page and keep the 162 existing tests passing.' }],
   size: [{ answer: 'Find the bug on the login page. '.repeat(30) }, {}],
   open: [{ kind: 'open' }, {}],
@@ -4636,7 +4638,7 @@ const K_ids = (c: Partial<typeof K_PLAIN>) => {
 }
 
 test('the criteria are one ordered list: what refuses a reply, then what a person is told to check, then what only holds a rewrite from going unread', { options: {} }, async () => {
-  expect(CRITERIA.map(c => c.id)).toEqual(['empty', 'command', 'essay', 'answer', 'added', 'lost', 'limit', 'count', 'size', 'open', 'fenced', 'backticks', 'link', 'mention', 'path', 'unchecked', 'question-label', 'risky', 'reply', 'off-topic'])
+  expect(CRITERIA.map(c => c.id)).toEqual(['empty', 'command', 'essay', 'answer', 'added', 'lost', 'limit', 'ask', 'renamed', 'count', 'size', 'open', 'fenced', 'backticks', 'link', 'mention', 'path', 'unchecked', 'question-label', 'risky', 'reply', 'off-topic'])
   expect(CRITERIA.map(c => c.does).join(' ')).toMatch(/^(refuse )+(flag )+(hold ?)+$/)
   // Each says in plain words what it looks for, and each has a case below: a criterion added without one fails here.
   expect(CRITERIA.filter(c => c.about.length < 20 || !K_CASES[c.id]).map(c => c.id)).toEqual([])
@@ -4766,9 +4768,10 @@ for (const x of EXAMPLES.recorded) {
     // No recorded rewrite is refused, and the yellow line is there exactly when a criterion that flags fired.
     expect(found.some(f => f.does === 'refuse')).toBe(false)
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect(Boolean(await texts(ui, /^Check before sending/))).toBe(found.some(f => f.does === 'flag'))
+    expect(Boolean(await texts(ui, /^Check before sending/))).toBe(found.some(f => f.does === 'flag' && f.id !== 'ask'))
     await ui.press({ key: x.draw === 1 ? 'send' : 'original' })
-    expect(r.entered).toEqual([x.draw === 1 ? x.rewrite : p.prompt])
+    // The mend never answers here, so a stop nobody asked for is cut by the plugin.
+    expect(r.entered).toEqual([x.draw === 1 ? withoutStops(p.prompt, x.rewrite) : p.prompt])
   })
 
   test(`example ${x.id}, recorded rewrite ${x.draw}, with Send without asking: it goes unread only when no criterion holds it, and the typed prompt is never lost`, { options: { autoSend: true } }, async ($, on) => {
@@ -5638,7 +5641,8 @@ test('an apology in the reply is the person\'s own only when their prompt opens 
   expect(ids(sorry, "Sorry, I can't help with the checkout page.")).toEqual(['answer'])
   expect(ids(sorry, 'Sorry, but I must decline to help with the checkout page.')).toEqual(['answer'])
   // "I can't" with another verb after their own word may be their sentence: it is shown, and not sent unread.
-  expect(ids(sorry, "Sorry, I can't process the checkout page.")).toEqual(['reply'])
+  // It also lost their "submit".
+  expect(ids(sorry, "Sorry, I can't process the checkout page.")).toEqual(['renamed', 'reply'])
   // An apology that only starts like theirs is not theirs.
   expect(ids('I apologized to the client for the checkout crash, now fix it', 'I apologize. The checkout crash is something only your team can fix.')).toEqual(['answer'])
   // Their own opening, kept.
@@ -6205,10 +6209,10 @@ test('0.6.7 sentence: its text is fixed, the kinds come from the list in the lis
   expect(learned(['open', 'open'])).toBe(`\n\n${L_SAID.replace('a task', 'an open idea')}`)
 })
 
-test('0.6.7 sentence: the instructions of 0.6.6 are unchanged, letter for letter', { options: {} }, async () => {
+test('0.6.7 sentence: the instructions are the ones of 0.6.9, letter for letter', { options: {} }, async () => {
   const hash = (text: string) => [...text].reduce((h, c) => (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) | 0, 7)
-  // Counted on the file of commit d0f6cc3.
-  expect([INSTRUCTIONS.length, hash(INSTRUCTIONS)]).toEqual([10_230, -1_751_037_199])
+  // 0.6.9 changed them on purpose: no unasked stop or question, and the person's own word over a doc's. Counted on that text, so a later change shows here.
+  expect([INSTRUCTIONS.length, hash(INSTRUCTIONS)]).toEqual([10_482, -605_679_601])
   expect([styleNote('sharpen'), hash(styleNote('tidy') ?? ''), hash(styleNote('ask') ?? '')]).toEqual(['', hash('\n\nFor this prompt, whatever its kind: only fix wording, order and typos, and add no lines of your own. The Kind and Goal lines still come first.'), hash("\n\nFor this prompt, whatever its kind: do not rewrite the task. Rewrite it so Claude's first step is to ask the person up to five questions, one at a time, about what only they can know and Claude cannot read in the project, each a short choice with the answer Claude would pick, and to change nothing until they answer. The Kind and Goal lines still come first.")])
 })
 
@@ -6675,4 +6679,68 @@ test('a limit typed without the apostrophe ("dont touch the tests yet") is the p
 
   expect(ids('actually do option A instead, but dont touch the tests yet')).not.toContain('limit')
   expect(ids('actually do option A instead')).toContain('limit')
+})
+
+test('"keep going" and "just do it" set no limit, so a limit the rewrite brings in from earlier is still caught', () => {
+  const ids = (typed: string, answer: string) => judge({ typed, shown: typed, answer, kind: 'task', style: '' }).map(f => f.id)
+
+  expect(ids('keep going', 'Carry on with the next item. Leave the trading work alone for now.')).toContain('limit')
+  expect(ids('just do it', 'Make the change. Do not commit or push without my yes.')).toContain('limit')
+  expect(ids('carry on with the list', 'Carry on with the list. Start no more agents once usage is high.')).toContain('limit')
+  expect(ids('keep the header and carry on', 'Carry on. Keep the header unchanged.')).not.toContain('limit')
+  expect(ids('carry on but dont push yet', 'Carry on with the list. Do not push yet.')).not.toContain('limit')
+  expect(ids('add a button that starts a new game', 'Add a button that starts a new game, and run the tests.')).not.toContain('limit')
+})
+
+// ---- A stop or a question nobody asked for, and the person's own word for a thing. The rewrites are recorded ones: Claude stopped and built nothing on the first, and built the wrong command on the second.
+const M_ids = (said: string, answer: string, kind = 'task', style = '') => judge({ typed: said, shown: said, answer, kind, style }).map(f => f.id)
+const M_GO = 'no per shelf not per item, add up whats on the shelf. otherwise yes go'
+const M_STOP = "If the data doesn't give a clear shelf minimum, stop and tell me how you propose to get one before going further."
+
+test('a stop or a question the person did not ask for is named, whatever the kind; one they asked for is theirs', () => {
+  for (const said of [
+    M_STOP,
+    'If the project does not show where a shelf minimum would come from, stop and ask me before writing code.',
+    'Ask me only what I alone can know, each with the answer you would pick.',
+    'If you cannot find an input that shows the error, say so and stop there rather than guessing.',
+    'Wait for my answer, then build it.',
+  ])
+    for (const kind of ['follow-up', 'task', 'open', 'question']) expect(M_ids(M_GO, `Build the shelf check. ${said}`, kind)).toContain('ask')
+  // What is no stop: a report, a word about the program, a "don't ask".
+  for (const fine of ['Do not ask me about things you can settle yourself.', 'Stop zero from reaching the day calculation.', 'Say in your report what you picked and what you could not check.', 'Put bigger ideas in the report for me to choose from.'])
+    expect(M_ids(M_GO, `Build the shelf check. ${fine}`)).not.toContain('ask')
+  for (const own of ['build the shelf check but ask me if something is unclear', 'do number 4 but only if you can reproduce it', 'build the shelf check, check with me before you write code']) expect(M_ids(own, `Build the shelf check. ${M_STOP}`)).not.toContain('ask')
+  // The style that asks first is the person's own choice.
+  expect(M_ids(M_GO, `Build the shelf check. ${M_STOP}`, 'task', 'ask')).not.toContain('ask')
+})
+
+test('a stop nobody asked for never reaches Claude: the mend takes it out, and when the mend fails the plugin does', { options: {} }, async ($, on) => {
+  const r = rig(on, {})
+  const good = 'Build the shelf check, adding up what is on each shelf.\n\nRun the existing tests.'
+  const bad = `Build the shelf check, adding up what is on each shelf. ${M_STOP}\n\nRun the existing tests.`
+  const systems = answers(on, [`Kind: follow-up\nGoal: You want it per shelf.\n\n${bad}`], [good])
+  await $.session.start(START)
+  for (let i = 0; i < 2; i++) {
+    expect((await $.prompt.submit(typed(M_GO))).drop).toBeDefined()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'send' })
+    await ui.unmount()
+  }
+  expect(systems.mending).toHaveLength(2)
+  expect(r.entered).toEqual([good, good])
+})
+
+test('the person\'s own word for a command stays: a rewrite that drops it, or second-guesses it from the docs, is named', () => {
+  const typedIt = 'need a --json on list so i can pipe it into jq, same for shopping'
+  expect(M_ids(typedIt, 'Add `--json` to the `show` command and to `shopping`.')).toContain('renamed')
+  expect(M_ids(typedIt, 'Add `--json` to `show` and `shopping`. You wrote "list", but the README has no list command, so I am assuming you mean `show`.')).toContain('renamed')
+  expect(M_ids('add --notes when i add something and show it in list. keep in mind what i said', 'Add `--notes` to `add`, and have `show` display it for each item.')).toContain('renamed')
+  expect(M_ids(typedIt, 'Add `--json` to the `list` command and to `shopping`. The README calls it `show`: check the code for the real name.')).not.toContain('renamed')
+  expect(M_ids('make it work on phones and in safari', 'Make the page work on a phone and in Safari.')).not.toContain('renamed')
+})
+
+test('the instructions ask for no question and no stop, and treat a doc as a claim', { options: {} }, async () => {
+  expect(INSTRUCTIONS).not.toMatch(/It asks only what the person alone can know/)
+  expect(INSTRUCTIONS).toMatch(/never tell Claude to stop, wait or ask/i)
+  expect(INSTRUCTIONS).toMatch(/their own word for a thing/)
 })

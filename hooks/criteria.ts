@@ -86,7 +86,8 @@ const holds = ({ all, at }: Seen, t: string): boolean | undefined => {
 const SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:(?:to|inside|within)\b|in `?[\w/-]*\w\.\w)/i
 const KEPT = /\bkeep\b[^\n]{0,60}\b(?:unchanged|intact|untouched|as (?:it is|they are|is))\b/i
 const HELD = /\bwait for (?:my|a|the) (?:yes|go-ahead|approval|ok|okay|confirmation)\b/i
-const BARRED = /\b(?:don['’]?t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete)\b/i
+// "commit", "push" and "publish" are here for the rules a person set earlier in the chat: Claude has the chat, and a rewrite that repeats one sets it again for this prompt.
+const BARRED = /\b(?:don['’]?t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete|commit|push|publish)\b|\b(?:start|use|add|open) no (?:more |new )?(?!one\b)\w+/i
 const LEFT = /\bleave\b[^\n]{0,60}\b(?:alone|unchanged|untouched|as (?:it is|they are|is))\b/i
 // Files Claude may not open: the one limit that a question, or the "ask" style, is never told to set, so it is looked for in every rewrite.
 // It comes from a rule the person gave for earlier work in the chat, which Claude can see there and which is not part of this prompt.
@@ -100,10 +101,12 @@ const OWN = /\b(?:only|just|leave|rest|nothing else|don['’]?t|do not|never|kee
 const SMALL = /\b(?:small|smallest|tiny|minimal|minimum|little)\b/i
 // "If the logic is right, say so and do not change the code" narrows nothing: it is what checking a suspicion means. "If the fix is right, do not touch any other file" does narrow.
 const IDLE = /^[\s\d.)-]*(?:if|when)\b(?:[^.\n]|\.(?=\w)){0,80}?\b(?:nothing|right|correct|fine|not (?:wrong|broken|a bug)|no (?:bug|fault|problem|error))\b(?![^\n]*\b(?:other|else|rest)\b)/i
+// "keep going", "just do it" and "just checking" set no limit: the word is there and nothing is held back. Without this, typing "keep going" switched the limit check off.
+const GOING = /\bkeep (?:going|working|at it|it up|on\b|me (?:posted|updated))|\bjust (?:do (?:it|that|this)|go\b|checking|wondering|asking|curious)/gi
 export const parts = (said: string) => said.split(/(?<=[.!?])\s+|\n+/).map(part => part.trim()).filter(Boolean)
 // What the typed prompt allows is worked out once, not again for every sentence of the rewrite.
 const limitsIn = (typed: string, answer: string, isAll: boolean) => {
-  const isOwn = OWN.test(typed)
+  const isOwn = OWN.test(typed.replace(GOING, ' '))
   const limits = [...(isOwn ? [] : [SHUT]), ...(isAll ? [...(SMALL.test(typed) ? [] : [SIZED]), HELD, ...(isOwn ? [] : [LEFT, KEPT])] : [])].filter(limit => !limit.test(typed))
   const isBarred = isAll && !isOwn && !BARRED.test(typed)
 
@@ -112,6 +115,38 @@ const limitsIn = (typed: string, answer: string, isAll: boolean) => {
     .slice(0, 2)
     .map(said => `"${clip(said, 120)}"`)
 }
+// A stop or a question the person did not ask for. Told "if it is unclear, stop and ask me", Claude stops and builds nothing, also after the person said to go on.
+// Claude still asks when it has to: what is taken out is being told to.
+const STOPS = [
+  /(?<!\b(?:don['’]?t|do not|never|without|not|than) )\b(?:ask(?:ing)?|check with|confirm with|come back to) (?:me|the person)\b/i,
+  /\bstop (?:there|here)\b|\band stop(?=[.,;]|$)|\bstop and (?:ask|tell|say|report|check|wait|let|show|explain|propose)\b/i,
+  /\bwait for (?:my|a|the) (?:answer|reply|response|decision|choice)\b/i,
+  /\b(?:tell|show) me\b[^\n]{0,80}\bbefore (?:going (?:further|on|ahead)|writing (?:any )?code|changing anything|you (?:go|continue|start|begin|change|write|build))\b/i,
+]
+// The person asked to be asked, or set the condition for stopping.
+const OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b/i
+const stopsIn = (typed: string, answer: string) => (OWN_STOP.test(typed) ? [] : parts(answer).filter(said => !typed.includes(said) && STOPS.some(stop => stop.test(said))))
+/** The rewrite without its unasked stops and questions, for when the mend did not take them out. The sentence goes whole. */
+export const withoutStops = (typed: string, answer: string) => stopsIn(typed, answer).reduce((text, said) => {
+  const at = text.indexOf(said)
+
+  return text.slice(0, at) + text.slice(at + said.length).replace(/^[ \t]+/, '')
+}, answer).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+// A bare word after "in", "on", "for" or "from", with nothing after it that it could belong to, is what the person calls a command, a page or a place ("show it in list", "same for shopping").
+const NAMED = /\b(?:in|on|for|from) ([a-z][\w-]{2,})(?=\s*(?:[.,;:!?)]|$)|\s+(?:so|and|or|too|but|when|then|as)\b)/gi
+const NOT_NAMES = /^(?:before|earlier|above|below|yesterday|last|first|next|once|long|again|start|now|here|there|that|this|these|those|them|him|her|you|all|both|each|everyone|everything|someone|something|it|me|us|one|free|fun|good|sure|later|today|tomorrow|example|instance|general|particular|place|case|mind|time|order|line|scratch|work|real)$/i
+const DOUBTED = /\b(?:wrote|typed|said|mean|meant|means|assum\w+)\b/i
+/** The person's own names for things that the rewrite dropped, or first mentions only to doubt them ('You wrote "list", but the README says …'). */
+const renamedIn = (typed: string, answer: string) =>
+  [...new Set([...typed.matchAll(NAMED)].map(m => m[1] ?? ''))]
+    .filter(name => !NOT_NAMES.test(name))
+    .filter(name => {
+      const stem = name.toLowerCase().replace(/s$/, '')
+      const first = parts(answer).find(said => said.toLowerCase().includes(stem))
+
+      return !first || DOUBTED.test(first)
+    })
+    .slice(0, 3)
 // A command counts as shown when each of its words is: `npm run studio` comes from a script named "studio".
 const RUNNERS = /^(npm|npx|pnpm|yarn|bun|run|make|git|python3?|pip|node|cargo|go|sh|bash|cd|ls)$/
 // What the looks ran out on counts as there: the check line is read by a person and may only say what is so.
@@ -305,6 +340,9 @@ export const CRITERIA: readonly Criterion[] = [
   { id: 'lost', does: 'flag', about: 'It dropped a command, a file path or a link that you typed.', says: found => `Left out: ${found.join(', ')}.`, finds: r => hard(r.typed).filter(notIn(r.answer)).slice(0, 4) },
   // A question is told to say that nothing is to be changed, and the "ask" style to wait for answers: those limits are asked for.
   { id: 'limit', does: 'flag', about: 'It sets a limit on what Claude may do that you did not type ("the smallest fix", "do not touch", "wait for my yes").', says: found => `A limit you did not type: ${found.join(' and ')}`, finds: r => limitsIn(r.typed, r.answer, r.kind !== 'question' && r.style !== 'ask') },
+  // The "ask" style is the person's own choice to be asked first.
+  { id: 'ask', does: 'flag', about: 'It tells Claude to stop, wait or ask you something, and you did not ask for that.', says: found => `A stop or a question you did not ask for: ${found.join(' and ')}`, finds: r => (r.style === 'ask' ? [] : stopsIn(r.typed, r.answer).map(said => `"${clip(said, 120)}"`)) },
+  { id: 'renamed', does: 'flag', about: 'It dropped or doubted your own word for a command, a page or a place ("show it in list").', says: found => `Your own word is gone or doubted: ${found.join(', ')}.`, finds: r => renamedIn(r.typed, r.answer) },
   // How many tests there are is copied from an earlier message more often than any other number, and is old by then.
   {
     id: 'count',

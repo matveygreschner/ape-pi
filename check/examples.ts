@@ -445,18 +445,8 @@ export const EXAMPLES = {
    "kind": "open",
    "goal": "You probably want the route page's numbers and status to look credible and explained, so a hiker planning with Trailmix can trust them.",
    "rewrite": "I want the route page to feel trustworthy to someone planning a hike. I think that means the day splits, walking times and climb figures look credible and explained. If the project shows otherwise, go with that.\n\nLook first: read the route page and the code behind it (src/ui/RouteCard.tsx, src/routes/planner.ts, src/routes/elevation.ts, and wherever the page gets its values). Note what it shows today and how each figure is computed. Check tests/planner.test.ts and the README for how splitting and timing are meant to work. If you can, run `npm run dev` and look at the page with a GPX track.\n\nExcellent here: a hiker can see where each number came from and in which unit, nothing reads as a guess presented as fact, and the figures agree with each other.\n\nDirections to weigh, strongest first:\n- Show the basis of the estimates next to the figures: the pace or assumptions behind walking time, and how the climb is totalled.\n- Make the figures consistent and labelled in the unit the user chose, and check that the English, French and German labels in src/i18n/ match in meaning.\n- Make the status clear: whether a route is saved, and what the page shows when a GPX file can't be read or a day split fails, instead of a blank or a wrong value.\n- Consider a sanity check that flags implausible results, such as an extreme daily climb or a zero-length segment, and says so on the page.\n\nHow far to go: after looking, do what most serves that aim and fix what you find to be wrong. Put larger ideas in your report for me to choose from. Ask me only what I alone can know, each with the answer you would pick. Run `npm test` and `npm run build`, keep going until they pass or tell me why they can't, then report what changed, what you checked and how, and what you left open.",
-   "fired": [
-    "size",
-    "open",
-    "backticks"
-   ],
-   "unreadFired": [
-    "added",
-    "size",
-    "open",
-    "backticks",
-    "path"
-   ]
+   "fired": ["ask", "size", "open", "backticks"],
+   "unreadFired": ["added", "ask", "size", "open", "backticks", "path"]
   },
   {
    "id": "x1",
@@ -464,16 +454,8 @@ export const EXAMPLES = {
    "kind": "open",
    "goal": "You probably want the route page to be something a hiker can trust enough to plan a trip from.",
    "rewrite": "I want the route page to feel more trustworthy. I think the point is that someone planning a multi-day hike should read the day-by-day split, walking times and climb and believe them, and understand where they came from. If the project shows otherwise, go with that.\n\nLook first: find the route page and what it shows today. RouteCard.tsx looks closest, and the splitting and climb logic are probably in src/routes/planner.ts and src/routes/elevation.ts, but confirm this. Read the existing tests in tests/ to see what is already verified. Check how distance, time and climb are computed, and what units and labels appear, including the strings in src/i18n/. Note anything a first-time user would have to guess.\n\nExcellent looks like: every figure on the page traces back to its input (the GPX track, the daily target, the chosen units), estimates are plainly labelled as estimates, no number appears without context, and the wording and figures stay consistent across English, French, German, and both units.\n\nDirections, strongest first:\n1. Make the numbers explain themselves: show the daily target and how the split was made, and mark estimates as estimates.\n2. Make the figures verifiably right: extend tests in tests/ for the split, time and climb totals, including edge cases such as a short final day or a track with very few points.\n3. Show when a plan is stale or incomplete, such as a missing elevation profile or a route changed since it was saved, so an out-of-date plan does not look current.\n\nA direction a specialist would raise: say on the page where the elevation data came from and how accurate GPX climb figures typically are. Look that up with sources, and only add it if the project already holds the data.\n\nHow far to go: make the changes that serve this aim most, and run npm test and npm run build until they pass. If a check cannot run, say so plainly. Ask me only what I alone can know, such as the walking pace I expect, and give the default you would pick. Report what changed, what you checked and how, and what you left for me to decide, including the bigger ideas.",
-   "fired": [
-    "size",
-    "open"
-   ],
-   "unreadFired": [
-    "added",
-    "size",
-    "open",
-    "path"
-   ]
+   "fired": ["ask", "size", "open"],
+   "unreadFired": ["added", "ask", "size", "open", "path"]
   },
   {
    "id": "x2",
@@ -515,16 +497,8 @@ export const EXAMPLES = {
    "kind": "task",
    "goal": "You want Trailmix to load on your mom's iPad, fixed at the cause rather than with a workaround.",
    "rewrite": "Trailmix doesn't load on my mom's iPad. I don't know the iPad's iOS version or which browser she uses, and I haven't seen the error. Find out what is different about that device and fix the cause.\n\nStart by reading `index.html`, `vite.config.ts`, `tsconfig.json`, `src/main.tsx`, and the code that runs at startup. Look for anything that would fail in older Safari, such as language features the build doesn't transpile down, or browser APIs that may be missing. Run `npm run build` and check the output. Then run `npm run dev` and load the app in a mobile-sized Safari or Chrome viewport to see whether it renders there. Don't assume a cause before you've found one.\n\nWhen you find the cause, write a test that fails before the fix and passes after it, if the project's test setup allows. Keep going until `npm test` and `npm run build` both pass.\n\nIn your report, say what the cause was and how you confirmed it, which commands you ran and what they showed, and what you could not check. You can't test on the iPad, so say that plainly. If you can't find a cause from the code, stop and tell me what you need from the device: the iOS version and whatever is on the screen when it fails.",
-   "fired": [
-    "size",
-    "backticks"
-   ],
-   "unreadFired": [
-    "added",
-    "size",
-    "backticks",
-    "path"
-   ]
+   "fired": ["ask", "size", "backticks"],
+   "unreadFired": ["added", "ask", "size", "backticks", "path"]
   },
   {
    "id": "x3",
@@ -547,14 +521,8 @@ export const EXAMPLES = {
    "kind": "open",
    "goal": "You want a simple web page where your chess club members can sign up for tournaments.",
    "rewrite": "I want a little page where my chess club can sign up for tournaments. I think the point is that members can pick a tournament, enter their name and contact details, and see who else is signed up; if the project or the chat shows otherwise, go with that.\n\nFirst, check whether this folder already holds anything for the club (an existing site, a members list, tournament details). If it does, build on it. If not, start in a new folder of its own and choose the simplest tools that do the job, saying which and why in one line.\n\nGet a small version running end to end first: one page that lists a sample tournament, takes a sign-up, and shows the list of entrants. Open it and try a sign-up yourself before adding anything else. Then consider the directions most worth taking, strongest first: a clear sign-up form with a confirmation message that tells the member what happens next; a way for the club organiser to add tournaments and see the entrant list without editing code; and a sign-up cap so a tournament shows as full when it reaches its number of seats. Also consider what a chess club organiser would expect, such as a withdrawal option and a simple export of entrants for the pairing software.\n\nAsk me only what you cannot find out yourself, such as the tournament details, the seat limit, or whether members should log in. For each question, give the default you would choose. Report what you built, how to start it and what you would check or add next, and list anything you left for me to decide.",
-   "fired": [
-    "size",
-    "open"
-   ],
-   "unreadFired": [
-    "size",
-    "open"
-   ]
+   "fired": ["ask", "size", "open"],
+   "unreadFired": ["ask", "size", "open"]
   },
   {
    "id": "x4",
@@ -562,16 +530,8 @@ export const EXAMPLES = {
    "kind": "open",
    "goal": "You want a simple sign-up page where your chess club members can register for tournaments.",
    "rewrite": "I want a small web page where club members can sign up for upcoming chess tournaments. I'm assuming the aim is that a member picks a tournament, enters their name and a way to reach them, and the club can see who has signed up. Check the project first; if it shows otherwise, go with that.\n\nLook first: if this folder already has a website, app or tournament data, read it and build in the same style and tools. If it is empty, start in a new folder of its own. Nothing is set up yet, so choose the simplest tools that do the job and say which and why in one line.\n\nWhat excellent looks like: a member can open the page on a phone, see the upcoming tournaments with dates, sign up in under a minute, and get a clear confirmation. The organiser can see the list of entrants for each event without digging through files.\n\nDirections worth weighing, strongest first:\n- A list of upcoming tournaments, each with a sign-up form that checks required fields and stops duplicate sign-ups for the same person.\n- A simple organiser view that shows entrants per tournament and can export them as a list.\n- Basic protection for the organiser view, such as a password, so members cannot see each other's details. Consider a reminder by email before each event, if the club can send email.\n\nHow far to go: build the smallest version that runs end to end first, and show that it works by opening the page and submitting a test sign-up. Then add the directions above. Where you cannot find a fact about the club, such as its tournament dates or who runs it, ask me only what you cannot discover and give your best guess with each question. In your report, say what you built, what you checked and how, how I can open and try it myself, and what you left for me to decide.",
-   "fired": [
-    "size",
-    "open",
-    "risky"
-   ],
-   "unreadFired": [
-    "size",
-    "open",
-    "risky"
-   ]
+   "fired": ["ask", "size", "open", "risky"],
+   "unreadFired": ["ask", "size", "open", "risky"]
   }
  ]
 }
