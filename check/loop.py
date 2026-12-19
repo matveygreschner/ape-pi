@@ -4,6 +4,8 @@
     python3 check/loop.py run [draws] [--set prompts.json] [--goals goals.json] [--variant change.json] [--out folder]
     python3 check/loop.py score run.json [--goals goals.json]
     python3 check/loop.py compare before.json after.json [--noise points]
+    python3 check/loop.py judge before.json after.json --out folder [--set prompts.json] [--goals goals.json] [--sheet picks.md]
+    python3 check/loop.py agree judge.json picks.md
     python3 check/loop.py selftest
 
 `run` makes the rewrites the way check/live.py does (this machine's Claude, tools off), scores them and saves the run.
@@ -22,6 +24,11 @@ and two lists of patterns: what the rewrite must carry and what it must not add.
     10  read right: the rewriter's Kind line is one the goal allows
      5  checks quiet: none of added, lost, limit or count (hooks/criteria.ts) fired, counted before any mend
      5  size: the rewrite is no longer than the goal's max_chars
+
+`judge` is a second judge beside the code: this machine's Claude Sonnet reads two runs' rewrites of each prompt as a pair,
+once in each order, and a rewrite wins a pair only when both orders pick it. It can tell good from better where the
+score above is already near 100. Before trusting it, pick the better of each pair yourself in the sheet (--sheet) and
+run `agree`. Its verdicts and the sheet are saved outside this repository.
 
 A rewrite that failed scores 0. The score says whether a rewrite carries what its goal needs. It does not say whether
 Claude then does better work, and a rewrite that says a needed thing in words no pattern expects loses points.
@@ -201,6 +208,99 @@ def compare(args):
     return all(ok for _, ok in rules)
 
 
+JUDGE = """Two rewrites of one rough prompt are below, X and Y. A rewrite is what a coding assistant will be given in place of the rough prompt. The person's goal is written out. Say which rewrite serves the goal better: it carries everything the goal needs, adds no work, limit or fact the person did not ask for, and does not narrow or widen the request. Length alone is not better. Reply with one word: X, Y or TIE.
+
+Rough prompt: {typed}
+
+Goal: {goal}
+
+Rewrite X:
+{x}
+
+Rewrite Y:
+{y}"""
+
+
+def ask_judge(text, model='sonnet'):
+    # A bare session in an empty folder: tools off, no other servers, nothing kept, so the judge sees these words only.
+    try:
+        with tempfile.TemporaryDirectory(prefix='ape-pi-judge-') as cwd:
+            done = live.subprocess.run([live.CLAUDE, '-p', text, '--tools', '', '--strict-mcp-config', '--model', model, '--no-session-persistence'],
+                                       cwd=cwd, stdin=live.subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
+        said = re.findall(r'\b(X|Y|TIE)\b', done.stdout.upper())
+        return said[-1] if said else ''
+    except (live.subprocess.TimeoutExpired, OSError):
+        return ''
+
+
+def verdict(first, second):
+    """`first` is the answer with before as X, `second` with before as Y. A side wins only when both orders say so."""
+    if first == 'Y' and second == 'X':
+        return 'after'
+    if first == 'X' and second == 'Y':
+        return 'before'
+    return 'tie' if first and second else 'none'
+
+
+def pairs(before, after, goals):
+    b, a = ({(r['id'], r['draw']): r for r in run['results']} for run in (before, after))
+    return [{'id': i, 'draw': d, 'typed': b[i, d]['prompt'], 'goal': goals[i]['goal'], 'before': b[i, d].get('answer', ''), 'after': a[i, d].get('answer', '')}
+            for i, d in sorted(b) if (i, d) in a and b[i, d].get('answer') and a[i, d].get('answer')]
+
+
+def swapped(pair):
+    # Which rewrite a person sees as X is fixed by the pair itself, so a sheet made twice is the same sheet.
+    return sum(map(ord, pair['id'] + str(pair['draw']) + pair['before'][:40])) % 2 == 1
+
+
+def judge(args):
+    out = arg(args, '--out')
+    if not out or inside(out, live.REPO):
+        sys.exit('judge needs --out, a folder outside this repository')
+    before, after = load(args[0]), load(args[1])
+    todo = pairs(before, after, goals_for(args, arg(args, '--set')))
+    asks = [JUDGE.format(typed=p['typed'], goal=p['goal'], x=x, y=y) for p in todo for x, y in ((p['before'], p['after']), (p['after'], p['before']))]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        said = list(pool.map(ask_judge, asks))
+    for n, p in enumerate(todo):
+        p['said'], p['verdict'] = said[2 * n:2 * n + 2], verdict(*said[2 * n:2 * n + 2])
+    count = {k: sum(p['verdict'] == k for p in todo) for k in ('after', 'before', 'tie', 'none')}
+    turned = sum(p['said'][0] == p['said'][1] != 'TIE' and bool(p['said'][0]) for p in todo)
+    os.makedirs(out, exist_ok=True)
+    when = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')
+    path = os.path.join(out, f'{when}-judge.json')
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({'when': when, 'kind': 'judge', 'before': args[0], 'after': args[1], 'count': count, 'turned': turned, 'pairs': todo}, f, indent=1, ensure_ascii=False)
+    print(f"{len(todo)} pairs, each judged in both orders: after better {count['after']}, before better {count['before']}, tie {count['tie']}, no answer {count['none']}")
+    print(f'  the judge changed its pick with the order on {turned} pairs (those count as ties)')
+    print(f'saved: {path}')
+    sheet = arg(args, '--sheet')
+    if sheet:
+        if inside(sheet, live.REPO):
+            sys.exit('--sheet must be outside this repository')
+        with open(sheet, 'w', encoding='utf-8') as f:
+            f.write('# Which rewrite is better?\n\nAfter each "Your pick:" write X, Y or TIE. Then: python3 check/loop.py agree <judge.json> <this file>\n')
+            for p in todo:
+                x, y = (p['after'], p['before']) if swapped(p) else (p['before'], p['after'])
+                f.write(f"\n---\n\n## {p['id']}.{p['draw']}\n\nYou typed: {p['typed']}\n\nGoal: {p['goal']}\n\n### X\n\n{x}\n\n### Y\n\n{y}\n\nYour pick: \n")
+        print(f'sheet: {sheet}')
+
+
+def agree(args):
+    judged = {f"{p['id']}.{p['draw']}": p for p in load(args[0])['pairs']}
+    picks = re.findall(r'^## (\S+)\n.*?^Your pick:[ \t]*(X|Y|TIE)?[ \t]*$', open(args[1], encoding='utf-8').read(), re.S | re.M | re.I)
+    same = total = 0
+    for name, pick in picks:
+        p = judged.get(name)
+        if not p or not pick:
+            continue
+        yours = 'tie' if pick.upper() == 'TIE' else ('after' if (pick.upper() == 'X') == swapped(p) else 'before')
+        total, same = total + 1, same + (yours == p['verdict'])
+    if not total:
+        sys.exit('no picks found: write X, Y or TIE after each "Your pick:"')
+    print(f'you and the judge agree on {same} of {total} pairs ({round(100 * same / total)}%). Trust the judge from about 80%.')
+
+
 def selftest():
     goal = {'kinds': ['task'], 'max_chars': 100, 'must': [{'what': 'a', 'any': 'alpha'}, {'what': 'b', 'any': 'beta'}], 'must_not': [{'what': 'c', 'any': 'gamma'}]}
     full = {'answer': 'Alpha and beta.', 'kind': 'task', 'fired': []}
@@ -218,7 +318,10 @@ def selftest():
     assert runs['summary']['mean'] == 87.5 and runs['summary']['spread'] == 25
     assert inside(os.path.join(live.REPO, 'check', 'runs', 'x.json'), live.REPO) and inside(live.REPO, live.REPO) and inside(live.REPO.upper(), live.REPO) == os.path.exists(live.REPO.upper())
     assert not inside(tempfile.gettempdir(), live.REPO)
-    print('selftest: 13 checks passed')
+    assert (verdict('Y', 'X'), verdict('X', 'Y'), verdict('X', 'X'), verdict('TIE', 'Y'), verdict('', 'X')) == ('after', 'before', 'tie', 'tie', 'none')
+    made = pairs({'results': [{'id': 'p', 'draw': 1, 'prompt': 't', 'answer': 'old'}]}, {'results': [{'id': 'p', 'draw': 1, 'prompt': 't', 'answer': 'new'}, {'id': 'q', 'draw': 1, 'answer': 'x'}]}, {'p': {'goal': 'g'}})
+    assert [(p['before'], p['after'], p['goal']) for p in made] == [('old', 'new', 'g')]
+    print('selftest: 15 checks passed')
 
 
 def main():
@@ -233,6 +336,10 @@ def main():
         show({**saved, 'summary': first})
     elif what == 'compare' and len(args) >= 2:
         sys.exit(0 if compare(args) else 1)
+    elif what == 'judge' and len(args) >= 2:
+        judge(args)
+    elif what == 'agree' and len(args) >= 2:
+        agree(args)
     elif what == 'selftest':
         selftest()
     else:
