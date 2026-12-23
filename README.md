@@ -7,7 +7,7 @@
 
 <h1 align="center">Ape-PI</h1>
 
-<p align="center"><b>Another AI improves your prompt before Claude sees it.</b><br>A Claude Code plugin. You are the API.</p>
+<p align="center"><b>See your prompt rewritten before Claude gets it.</b><br>A Claude Code plugin. Claude rewrites it, or an AI you pick. You are the API.</p>
 
 <p align="center">
   <img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-1d1d1f">
@@ -18,9 +18,9 @@
 
 People already paste a rough prompt into another AI, ask it for a better one, and copy the result into Claude. Ape-PI does that inside Claude Code in one step, and you approve the rewrite before Claude sees it.
 
-| 1. Type | 2. Another AI rewrites it | 3. You approve |
+| 1. Type | 2. Claude rewrites it | 3. You approve |
 | :-- | :-- | :-- |
-| A rough prompt, in the chat box as usual. | ChatGPT, Gemini, Codex, Claude, an open model on your own computer, 14 other services, or one of your own. | **Send to Claude**, **Edit**, **Send my original** or **Discard**. |
+| A rough prompt, in the chat box as usual. | Or pick another: ChatGPT, Gemini, Codex, an open model on your own computer, 14 other services, or one of your own. | **Send to Claude**, **Edit**, **Send my original** or **Discard**. |
 
 ## Install
 
@@ -39,6 +39,11 @@ claude plugin install ape-pi --marketplace matveygreschner/ape-pi
 In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `matveygreschner/ape-pi`, then **Add plugin**. Installed at the user scope, it loads in every Claude Code session on that computer: terminal, desktop app and IDE.
 
 It works straight away: a row appears above the prompt box, set to **Claude**. Type a prompt as usual. The rewrite shows above the prompt box next to what you wrote, and you choose **Send to Claude**, **Edit**, **Send my original** or **Discard**. All settings are optional.
+
+<p align="center">
+  <img width="760" alt="The Ape-PI row above the prompt box: the typed prompt, the rewrite under it, and the buttons Send to Claude, Edit, Push further, Send my original and Discard" src="assets/rewrite-card.png">
+  <br><sub>A picture of the row, drawn from version 0.7.0. The prompt and rewrite are made-up sample text.</sub>
+</p>
 
 ## In Codex
 

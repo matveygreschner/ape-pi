@@ -1,7 +1,7 @@
 {
   "name": "ape-pi",
   "version": "0.7.0",
-  "description": "Ape-PI: another AI rewrites your prompt the way an expert Claude Code user would, you approve it, and it goes to Claude.",
+  "description": "Ape-PI: Claude, or another AI you pick, rewrites your prompt the way an expert Claude Code user would. You approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
     "style": {
