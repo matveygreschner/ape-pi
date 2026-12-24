@@ -40,6 +40,11 @@ In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add 
 
 It works straight away: a row appears above the prompt box, set to **Claude**. Type a prompt as usual. The rewrite shows above the prompt box next to what you wrote, and you choose **Send to Claude**, **Edit**, **Send my original** or **Discard**. All settings are optional.
 
+<p align="center">
+  <img width="760" alt="The Ape-PI row above the prompt box: the typed prompt, the rewrite under it, and the buttons Send to Claude, Edit, Push further, Send my original and Discard" src="assets/rewrite-card.png">
+  <br><sub>A picture of the row, drawn from version 0.7.0. The prompt and rewrite are made-up sample text.</sub>
+</p>
+
 ## In Codex
 
 Ape-PI also works in OpenAI's Codex. On a Mac with the ChatGPT app it needs nothing else. Elsewhere it needs Node 22.18 or newer. It has not been tried on Windows.
@@ -207,6 +212,8 @@ That sentence is all learning does. It never relaxes a check, never changes "Sen
 
 What was measured, on 17 Dec 2026: twelve prompts that are kept out of this repo and were never used for tuning, three rewrites of each by this machine's Claude (Haiku) without the sentence and three with it on for the prompt's kind. Taking the middle one of each three, the rewrite was shorter against what was typed on 9 of the 12 prompts with the sentence on, and longer on 3. The checks `added`, `lost` and `limit` fired on 8 of the 36 rewrites without it and on 1 of the 36 with it. None of the 72 failed. That is one run, and rewrites differ from run to run. It shows that the sentence makes Claude's rewrites stay closer to what was typed. No other AI was measured, which is one more reason none gets the sentence. It does not show that you will send more rewrites as written: that was not measured, and the trial above is how it is found out on your own machine.
 
+With learning on, Ape-PI also keeps a start date and two numbers: how many prompts it checked, and how many already looked clear enough to leave as typed. It skips none of them. No prompt text is kept and nothing is sent. **Forget** does not erase these two numbers.
+
 ## Checking a change
 
 Three commands, in this order, from the plugin's folder:
@@ -256,4 +263,4 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.8 | 18 Dec 2026 | A limit you type without the apostrophe ("dont touch the tests yet") is now read as yours. Before, the check took it for one the rewrite had added and the mend removed it. `check/loop.py` is new: every example prompt has a written goal in `check/goals.json`, and each rewrite gets a score from 0 to 100 against it. |
 | 0.6.9 | 19 Dec 2026 | A rewrite no longer tells Claude to stop, wait or ask you when you did not. It keeps your own word for a thing even where the README names it otherwise, and treats what a README says as a guess to check in the code. A format agreed in the chat is no longer taken for something made up. |
 | 0.7.0 | 19 Dec 2026 | Ape-PI for Codex: a rough prompt is held, the rewrite is shown, and you answer `send`, `send, but <your change>`, `original` or `discard`. The instructions and the checks are shared with the Claude Code version, which works as before. |
-| 0.7.1 | 19 Dec 2026 | On a Mac, Codex gets a row above its chat box like the one in Claude Code: read the rewrite, change it, and press **Send to Codex**, **Push further**, **Send my original** or **Discard**. It also has a box of its own with **Improve**. It steps aside while you type in Codex, and goes away on the settings and profile pages. `ape-pi typed` brings back the typed answers. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. |
+| 0.7.1 | 23 Dec 2026 | On a Mac, Codex gets a row above its chat box like the one in Claude Code: read the rewrite, change it, and press **Send to Codex**, **Push further**, **Send my original** or **Discard**. It also has a box of its own with **Improve**. It steps aside while you type in Codex, and goes away on the settings and profile pages. `ape-pi typed` brings back the typed answers. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new license: versions up to 0.7.0 were MIT, this one is proprietary. |
