@@ -45,38 +45,19 @@ It works straight away: a row appears above the prompt box, set to **Claude**. T
   <br><sub>A picture of the row, drawn from version 0.7.0. The prompt and rewrite are made-up sample text.</sub>
 </p>
 
-## In Codex
+## In Codex: not yet
 
-Ape-PI also works in OpenAI's Codex. On a Mac with the ChatGPT app it needs nothing else. Elsewhere it needs Node 22.18 or newer. It has not been tried on Windows.
+Ape-PI does not work in OpenAI's Codex yet. It is being ported, and these are the problems so far:
 
-```
-codex plugin marketplace add matveygreschner/ape-pi
-codex plugin add ape-pi@ape-pi
-```
+- Codex gives a plugin no place of its own in the app, so the row floats in a separate window.
+- The row is Mac only.
+- It cannot always tell which chat you are looking at.
 
-If the terminal does not know `codex`, the ChatGPT app on a Mac has it: put `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex` in its place. Restart the app afterwards.
+Any help is really appreciated: [open an issue](https://github.com/matveygreschner/ape-pi/issues).
 
-Codex runs no plugin hook until you have looked at it: open `/hooks` in the terminal, or **Settings > Hooks** in the desktop app, and trust Ape-PI's. Then type a rough prompt as usual.
+If you added Ape-PI to Codex from version 0.7.0 or 0.7.1, take it out with `codex plugin remove ape-pi@ape-pi`.
 
-On a Mac, Ape-PI's row appears above Codex's chat box. Codex gives a plugin no place of its own there, so the row is a small window that sits over Codex, hides when you switch to another app, and closes with Codex (or once a prompt that waits in a terminal is answered). It appears once Codex has been sent a first prompt, and stays until Codex closes. A prompt typed in Codex's terminal app gets its row over that terminal. Your prompt is held while it is rewritten, and the row then shows the rewrite in a box you can type in, with **Send to Codex**, **Push further**, **Send my original** and **Discard**. The dropdown picks the AI, switches Ape-PI off, or hides the row until you press its tab. You have 55 minutes to answer; after that the rewrite is shown in the chat, with the changes you made in the row (a rewrite from the row's own box goes back in that box).
-
-The row also has a box of its own for a rough prompt, with **Improve**. **Send to “name of the chat”** then sends the rewrite straight into that chat, the one Codex says is on your screen. Read the name before you press: with a second chat open in a side panel, Ape-PI cannot tell which of the two you are looking at, and you pick the other one under **Another chat…**. It is not rewritten a second time. The row looks up the chat again when you press the button: if you had switched by then, nothing is sent, and the row says so and names the new chat. Where it cannot be certain, the button is **Put in a new chat**: the text is put in the box of a new chat, and you press Enter there. That is so in a new chat or one with no name yet, in a page that is not a chat on this computer, and while Codex shows more than one window. After a second window was closed or minimized, it can also take a click on a chat in the sidebar until Ape-PI is certain again. **Another chat…** lists the chats you used last, so you can always say yourself where it goes; that chat is then opened. For this it reads, from Codex's own files on your Mac, which chat is open, and the names of your last chats. While a prompt is handed to Codex, other programs you run could read it in the list of running commands. Codex does not document that note, so an update of Codex may turn **Send** into **Put in a new chat**.
-
-The row sits just above the chat box. Drag it by its background to move it, and it stays there. Codex's chat box grows upward as you type and other programs are not told how far, so while you type there the row shrinks to a thin blue tab on the right edge of the window, or to a button that says so when a rewrite is waiting. **Hide** does that to a rewrite, and **Hide row** in the dropdown to the row at rest, which then stays away until you press the tab. After typing, it comes back when you send the prompt, or when you press the tab; it cannot see that you cleared a draft. For this it asks macOS when a key was last pressed, never which one. Text that gets into the chat box with no key pressed, such as dictation or a draft from before, is not noticed: hide the row or drag it away. The row also goes away on Codex's settings and profile pages, when macOS lets it read the window's title (that takes the Screen Recording permission, which Ape-PI does not ask for); without it, hide the row there.
-
-With no row (not a Mac, or after `ape-pi typed`), the rewrite is shown in the chat and you answer by typing:
-
-| You type | What Codex gets |
-| --- | --- |
-| `send` (or `yes`, `ok`) | The rewrite. |
-| `send, but <your change>` | The rewrite and your change, which wins where the two disagree. |
-| `original` | Your prompt as you typed it. |
-| `discard` | Nothing. |
-| Anything else | That, as a new prompt. The held one is dropped. |
-
-`ape-pi` shows the settings. `ape-pi off` and `ape-pi on` switch it, `ape-pi tidy`, `ask` and `sharpen` set the style, `ape-pi claude` or `ape-pi codex` picks the AI that rewrites, and `ape-pi row` or `ape-pi typed` how you approve. Codex is the default: it runs on your own account, with no tools, and gets your prompt, this chat and the project's docs and file names. Claude needs the `claude` command and gets your prompt only.
-
-The held prompt is kept in a file only you can read, until your next prompt in that chat. After a day it no longer counts, and the next prompt you type removes it. Of a prompt you copied from the row only a fingerprint is kept. `codex exec`, subagents and automations are never held, as nobody is there to answer. A failed rewrite sends your prompt as typed. Not in the Codex version: the other AIs, Send without asking, the mend and the learning record.
+This is about using Ape-PI inside Codex. In Claude Code you can still pick Codex as the AI that rewrites your prompt.
 
 ## Connecting another AI
 
@@ -224,8 +205,6 @@ claude plugin validate .
 python3 check/live.py
 ```
 
-The Codex version has its own two: `node codex/check.ts` runs its tests, with the same recorded rewrites the Claude tests use, and `node codex/live.ts 3` asks this machine's Codex for fresh ones.
-
 1. The tests cover every bad input found so far. They also run the twelve example prompts in `check/examples.ts` through the whole path, with rewrites recorded from real runs: the typed prompt is never lost, a failure sends it on as typed, and what the checks say about each recorded rewrite is pinned.
 2. Validate reads the plugin the way Claude Code will.
 3. The live check asks this machine's Claude for a fresh rewrite of each example, which takes under a minute (`python3 check/live.py 3` makes three of each). It puts every rewrite through the checks, saves the result in `check/runs/`, which git ignores, and prints the counts next to the run before. Rewrites differ from run to run, so read a count that moved a lot and ignore one that moved by one or two. With `--learned` (`python3 check/live.py 3 --learned`) it makes a second pass with the learned sentence on for each example's kind, and prints both passes and on how many examples the rewrite came out shorter against what was typed. It never reads your own record. `--set file.json` runs another list of prompts in place of the examples.
@@ -262,5 +241,5 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.7(haha) | 17 Dec 2026 | A record, kept on your computer only, of what you did with each rewrite, with its counts and Forget in the row. When you mostly change Claude's rewrites of one kind of prompt, one fixed sentence asks Claude to stay closer to your words. Another AI never gets it. |
 | 0.6.8 | 18 Dec 2026 | A limit you type without the apostrophe ("dont touch the tests yet") is now read as yours. Before, the check took it for one the rewrite had added and the mend removed it. `check/loop.py` is new: every example prompt has a written goal in `check/goals.json`, and each rewrite gets a score from 0 to 100 against it. |
 | 0.6.9 | 19 Dec 2026 | A rewrite no longer tells Claude to stop, wait or ask you when you did not. It keeps your own word for a thing even where the README names it otherwise, and treats what a README says as a guess to check in the code. A format agreed in the chat is no longer taken for something made up. |
-| 0.7.0 | 19 Dec 2026 | Ape-PI for Codex: a rough prompt is held, the rewrite is shown, and you answer `send`, `send, but <your change>`, `original` or `discard`. The instructions and the checks are shared with the Claude Code version, which works as before. |
-| 0.7.1 | 23 Dec 2026 | On a Mac, Codex gets a row above its chat box like the one in Claude Code: read the rewrite, change it, and press **Send to Codex**, **Push further**, **Send my original** or **Discard**. It also has a box of its own with **Improve**. It steps aside while you type in Codex, and goes away on the settings and profile pages. `ape-pi typed` brings back the typed answers. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new license: versions up to 0.7.0 were MIT, this one is proprietary. |
+| 0.7.0 | 19 Dec 2026 | Work on a Codex version, which does not work yet. |
+| 0.7.1 | 23 Dec 2026 | More work on the Codex version, which does not work yet. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new license: versions up to 0.7.0 were MIT, this one is proprietary. |

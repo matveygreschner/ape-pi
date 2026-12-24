@@ -1,6 +1,6 @@
 import { clip } from './criteria'
 
-// What the rewriter is told, and how its reply is read. The row in Claude Code and the hook in Codex (codex/ape-pi.ts) share it.
+// What the rewriter is told, and how its reply is read. The row in Claude Code and the Codex port (not released yet) share it.
 
 export const STYLES: Record<string, string> = {
   sharpen: '',

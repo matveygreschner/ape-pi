@@ -1,0 +1,11 @@
+{
+  "name": "ape-pi",
+  "plugins": [
+    {
+      "name": "ape-pi",
+      "source": { "source": "local", "path": "./" },
+      "policy": { "installation": "NOT_AVAILABLE" },
+      "category": "Productivity"
+    }
+  ]
+}
