@@ -1,5 +1,5 @@
 {
-  "description": "Ape-PI: another AI rewrites your prompt, and you approve it before Codex gets it.",
+  "description": "Ape-PI: Codex, or Claude if you pick it, rewrites your prompt, and you approve it before Codex gets it.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -7,9 +7,21 @@
           {
             "type": "command",
             "command": "N=/Applications/ChatGPT.app/Contents/Resources/node; [ -x \"$N\" ] || N=node; PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\" \"$N\" \"$PLUGIN_ROOT/codex/ape-pi.ts\"",
-            "timeout": 120,
-            "statusMessage": "Ape-PI is rewriting your prompt",
+            "timeout": 3600,
+            "statusMessage": "Ape-PI is improving your prompt",
             "additionalContextLimit": 25000
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "N=/Applications/ChatGPT.app/Contents/Resources/node; [ -x \"$N\" ] || N=node; PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\" \"$N\" \"$PLUGIN_ROOT/codex/ape-pi.ts\"",
+            "timeout": 20
           }
         ]
       }

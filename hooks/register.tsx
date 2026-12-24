@@ -1,19 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register, SessionMessage } from 'claude-code'
 
-import type { Draft, Setup, View } from '../types'
-import { chatFor, countWords, isAbout, pointsBack } from './chat'
-import { clip, judge, parts, withoutStops } from './criteria'
-import { clean, head, INSTRUCTIONS, KINDS, NARROW, STYLES, styleNote, WITH_CHAT, WITH_PROJECT } from './instructions'
+import type { Draft, Hunt, Setup, Skill, View } from '../types'
+import { chatFor, countWords, isAbout, pointsBack, topicsOf } from './chat'
+import { clip, judge, parts, withoutStops, holdsKey, looksClear } from './criteria'
+import { EMBER, FOUND, NOT_FOUND, SEARCHING, THINKING } from './ember'
+import { clean, head, INSTRUCTIONS, KINDS, NARROW, PUSH, STYLES, styleNote, WITH_CHAT, WITH_PROJECT } from './instructions'
 import { LOGO } from './logo'
 import { projectBrief } from './project'
+import { findSkill, installSkill, skillPage, warningPage } from './skills'
 
 // The dropdown's choice. Kept in $.store too, so the next session starts with it.
 const provider = atom({ plugin: 'ape-pi', key: 'provider' } as const, 'off')
 // The one prompt Ape-PI is holding. While there is one, other prompts go to Claude as typed.
 const draft = atom({ plugin: 'ape-pi', key: 'draft' } as const, null)
-// Set by Edit to the text it put in the chat box: when that comes back, changed or not, it goes to Claude as typed.
-const passNext = atom({ plugin: 'ape-pi', key: 'passNext' } as const, '')
+// One skill that may help with the held prompt. Drawn only beside the draft it was found for.
+const skill = atom({ plugin: 'ape-pi', key: 'skill' } as const, null)
+// How the search for that skill stands, until it offers one.
+const hunt = atom({ plugin: 'ape-pi', key: 'hunt' } as const, null)
 const setup = atom({ plugin: 'ape-pi', key: 'setup' } as const, { codex: '', keyed: [], connecting: '', link: '', problem: '', isNaming: false, models: [] })
 const view = atom({ plugin: 'ape-pi', key: 'view' } as const, { isMini: false, isSolo: false })
 // Cancelled prompts that found the chat box busy and the row taken by a newer prompt. Each is offered back in the row as soon as the row is free.
@@ -36,10 +40,6 @@ const SHOWN = 3000
 const DEEP_TURNS = 5
 const NOT_CHAT = /embed|tts|whisper|dall-e|image|audio|realtime|moderation|transcri|babbage|davinci|sora|rerank|guard/i
 
-// The row's Push further button: the same prompt again, taken as far as it will go.
-const PUSH = `
-
-The person has asked for a bolder version of this prompt. Go beyond a careful rewrite: set a higher bar, and name the directions a specialist in this field would raise that the person has not thought of. Write it the way an open idea is written, whatever its kind, with one exception: a question stays a question, pushed to a deeper and wider answer, with nothing changed in the project. Up to 300 words this time. The rules hold as before: every fact kept, nothing invented, and what you add stays a direction to weigh.`
 /** One AI reached over the OpenAI chat format. `how` is what Connect asks the person for. */
 type Api = { name: string; url: string; key: string; model: string; how: 'key' | 'code' | 'none'; link: string; steps: string; note?: string; listed?: RegExp; free?: string }
 
@@ -194,6 +194,9 @@ function within<T>($: EngineInterface, ms: number, work: Promise<T>, late: T) {
 const BRIEF_MS = 1_500
 const NO_BRIEF = { brief: '', names: ['no project, as reading it took too long'] }
 
+// The model for a push, by its full id: in Claude Code 2.1.352 the short name "opus" still means Opus 5.5. Its own default effort, medium, scored the same as low and took no longer.
+const PUSH_MODEL = 'claude-opus-5-6'
+
 async function askClaude($: EngineInterface, system: string, text: string, isRead: boolean, model = 'haiku', ifChat = '', given?: readonly SessionMessage[]) {
   const maxTokens = 8000
   const read = given ?? (await $.session.messages({ last: 400 }).catch(() => []))
@@ -203,7 +206,10 @@ async function askClaude($: EngineInterface, system: string, text: string, isRea
   const around = [brief && `<project>\n${brief}\n</project>`, chat && `<chat>\n${chat}\n</chat>`].filter(Boolean)
   // A cut can land inside an emoji, and half of one is not text a request may carry.
   const prompt = [...around, around.length > 0 ? `The rough prompt to rewrite:\n\n${text}` : text].join('\n\n').replace(/\p{Cs}/gu, '')
-  const r = await $.model.complete({ model, system: system + (brief && WITH_PROJECT) + (chat && WITH_CHAT + ifChat), prompt, maxTokens, timeoutMs: CHAT_MS })
+  const send = (by: string) => $.model.complete({ model: by, system: system + (brief && WITH_PROJECT) + (chat && WITH_CHAT + ifChat), prompt, maxTokens, timeoutMs: CHAT_MS })
+  let r = await send(model)
+  // An account, a provider or an organization's rules may not offer the push model: those refusals go to Sonnet, which every push used before.
+  if (!r.isAnswered && model === PUSH_MODEL && r.reason === 'api-error' && [400, 403, 404].includes(r.status ?? 0)) r = await send('sonnet')
   if (!r.isAnswered) throw new Error(`Claude did not answer (${r.reason}).`)
   // Nothing in the reply says it was cut off: reaching the cap is the only sign.
   if (r.usage.output_tokens >= maxTokens) throw failure('The rewrite was too long and may be cut off, so it was not used.')
@@ -211,6 +217,10 @@ async function askClaude($: EngineInterface, system: string, text: string, isRea
   // A folder can be named anything, and the row draws no control character.
   return { text: r.text, shown: prompt, saw: [chat && 'this chat', ...projects.map(clean), !isRead && 'no project, as Send without asking is on'].filter(Boolean).join(', ') }
 }
+
+// Some open models write their reasoning into the reply itself, up to a </think>, and some runners leave out the tag that opens it.
+// With no opening tag, only a Kind or Goal line right under the closing one tells it from a rewrite that speaks of such a tag.
+const REASONING = /^(?:(?:\s*<(think(?:ing)?)>[\s\S]*?(?:<\/\1>|$))+|(?!\W*(?:kind|goal)\b)[\s\S]*?<\/think>(?=\s*\n[^\w\n]*(?:kind|goal)\b))\s*/i
 
 const json = (text: string) => {
   try {
@@ -282,7 +292,11 @@ async function askApi($: EngineInterface, api: Api, system: string, text: string
   const choice = body?.choices?.[0]
   if (choice?.finish_reason === 'length') throw failure(`${api.name}: the answer was cut off.`)
 
-  return str(choice?.message?.content)
+  const said = str(choice?.message?.content)
+  const rest = said.replace(REASONING, '')
+
+  // A person who writes about such tags gets a rewrite that names them: then only what stands before a Kind or Goal line is reasoning.
+  return /<\/?think/i.test(text) && !/^\W*(?:kind|goal)\b/i.test(rest) ? said : rest
 }
 
 // A rewrite the check flags is mended once by the AI that wrote it, told exactly what the check found: a model finds its own slips badly and mends named ones well.
@@ -412,7 +426,8 @@ async function learnt($: EngineInterface) {
 
 // Rewrites whose end is on record already: one entry each, whichever press or hook reports it first.
 const noted = new Set<number>()
-// The rewrite that Edit put in the chat box, until the next prompt shows what became of it.
+// One session-local handoff for both the text and its learning outcome. A second asynchronous state write
+// after releasing the draft would let Enter race the handoff and rewrite the filled text again.
 let editing: Draft | undefined
 // Prompts whose hook threw, each with its draft: the engine sends them on as typed, and that is written down then.
 const thrown = new Map<string, number>()
@@ -447,17 +462,36 @@ function recordEnd($: EngineInterface, o: PluginOptions, d: Pick<Draft, 'by' | '
 
   return writing
 }
-/** `went`, with `write` run once the prompt has gone. Never awaited, and a prompt that did not go writes nothing. */
-const after = <T,>(went: T, write: () => unknown) => {
+// shortcut: a count for one week, to decide whether to skip clear prompts. Remove it, or say so in the README, before a release.
+// Two numbers and the day it began, no prompt text. Two sessions writing at once can lose one, which a rough share can bear.
+const CLEAR_COUNT = 'clearCount'
+function countClear($: EngineInterface, o: PluginOptions, text: string) {
+  if (o.learn === false) return
+  const run = async () => {
+    try {
+      const was = (await $.store.get(CLEAR_COUNT)) as { since: string; checked: number; clear: number } | undefined
+      const { since, checked, clear } = was ?? { since: new Date(await $.clock.now()).toISOString().slice(0, 10), checked: 0, clear: 0 }
+      await $.store.set(CLEAR_COUNT, { since, checked: checked + 1, clear: clear + (looksClear(text) ? 1 : 0) })
+    } catch {
+      // This one is not counted.
+    }
+  }
+  writing = writing.then(run, run)
+}
+/** `went`, with `write` run once the prompt has gone, or `back` when it was refused on its way. Never awaited, and a prompt that did not go writes nothing. */
+const after = <T extends { drop?: unknown } | undefined>(went: Promise<T>, write: () => unknown, back?: () => unknown) => {
   void Promise.resolve(went)
-    .then(write)
+    .then(to => (to?.drop === undefined ? write() : back?.()))
     .catch(() => undefined)
 
   return went
 }
 /** The row's Forget: erases the record's one key, and nothing else. */
 const forget = async ($: EngineInterface) => {
-  const isGone = await $.store.delete(RECORD).then(
+  // Serialize Forget with recordEnd so an older write cannot restore erased entries.
+  const erase = async () => { await $.store.delete(RECORD) }
+  writing = writing.then(erase, erase)
+  const isGone = await writing.then(
     () => true,
     () => false,
   )
@@ -476,14 +510,14 @@ async function ask($: EngineInterface, o: PluginOptions, who: string, text: stri
   if (!api && who !== 'codex' && who !== 'claude') throw failure(`"${who}" is not set up. Pick another AI in the dropdown.`)
   // The model the dropdown shows when none was picked is the one used.
   const listed = api && !api.model ? ((await read($, setup)).models?.[0] ?? '') : ''
-  // Pushing further is asked for by hand and is worth a stronger model: it took 7 to 14 seconds when measured, against 2 to 11.
+  // Pushing further is asked for by hand and is worth a stronger model: Opus 5.6 took 6 to 10 seconds when measured, against 2 to 10 for Haiku.
   // The hint that a prompt is a pick goes only where the chat it picks from is shown.
   // The one learned sentence, for the kinds the record has it switched on for, and for Claude alone: the record is not read at all for another AI.
   // Never on a push, which asks for more and not less.
   const kinds = isPush || !adjusts(o, who) ? [] : (switched ?? (await learnt($)))
   const full = system + learned(kinds)
   const got: { text: string; shown?: string; saw?: string } =
-    who === 'claude' ? await askClaude($, full, text, o.autoSend !== true, isPush ? 'sonnet' : 'haiku', pointsBack(text) ? NARROW : '', rows) : { text: await (api ? askApi($, api, full, text, listed) : askCodex($, full, text)) }
+    who === 'claude' ? await askClaude($, full, text, o.autoSend !== true, isPush ? PUSH_MODEL : 'haiku', pointsBack(text) ? NARROW : '', rows) : { text: await (api ? askApi($, api, full, text, listed) : askCodex($, full, text)) }
 
   return { ...got, api, listed, kinds }
 }
@@ -496,6 +530,7 @@ export async function improve($: EngineInterface, o: PluginOptions, who: string,
   const style = str(o.style)
   const system = INSTRUCTIONS + (isPush ? PUSH : styleNote(style))
   const by = names(o)[who] ?? who
+  if (who !== 'claude' && holdsKey(text)) throw failure(`Your prompt looks like it holds a key or token, so it was not sent to ${by}.`)
   // The plugin's own limit on all a prompt waits for, the reads before the call as much as the call. An answer that comes later is dropped.
   const got = await within($, (who === 'codex' ? CODEX_MS : CHAT_MS) + OWN_MS, ask($, o, who, text, system, isPush, rows, switched), undefined)
   if (!got) throw failure(`${by} took too long to answer, so it was not used.`)
@@ -532,8 +567,11 @@ export async function improve($: EngineInterface, o: PluginOptions, who: string,
   // A stop nobody asked for never goes out: what the mend left in is cut here.
   const kept = isMended ? mended : answer
   const cut = first.some(f => f.id === 'ask') ? withoutStops(text, kept, kind) : kept
-  const isCut = cut !== '' && cut !== kept
+  const isCut = cut !== kept
   const final = isCut ? seen(cut) : isMended ? second : first
+  // Removing a first sentence can expose a command or refusal, or leave no prompt at all.
+  const invalid = final.find(f => f.does === 'refuse')
+  if (invalid) throw failure(`${by} ${invalid.says}`)
   const isClean = isMended || (isCut && final.every(f => f.does === 'hold'))
   // Why this rewrite would not be sent with nobody reading it. Looked at only when "Send without asking" is on.
   const hold = clean(final.filter(f => f.does === 'hold').map(f => f.says).join('; '))
@@ -698,18 +736,32 @@ const setModel = async ($: EngineInterface, who: string, value: string) => {
 }
 
 // Ends the wait of the rewrite under way. The call itself cannot be stopped: its answer is dropped when it comes.
-let stop: (() => void) | undefined
+let stop: ((id: number) => void) | undefined
 // Submit hooks still running, each prompt with the draft it started: when the engine gives up on one, that draft alone is let go.
 const under = new Map<string, number>()
+// True from a submit's claim until its draft is written.
+let isStarting = false
 // Drafts whose prompt went to Claude while the row could not be cleared. The row does not offer them again, and Send does nothing for them.
 const sent = new Set<number>()
 /** The draft as the row may offer it: none when its prompt already went to Claude. */
 const live = (d: Draft | null) => (d && sent.has(d.id) ? null : d)
-// The draft goes first, then the wait ends: the held prompt then finds no draft and goes back to the chat box.
-const clear = ($: EngineInterface) =>
-  update($, draft, () => null)
-    .then(() => stop?.())
-    .then(() => offerBack($))
+// Buttons belong to one rendering of a draft. A late press must not affect a replacement or a send in progress.
+const matches = (now: Draft | null, d: Draft) => now?.id === d.id && now.status === d.status && now.status !== 'sending' && !sent.has(d.id)
+const removeDraft = async ($: EngineInterface, d: Draft) => {
+  let cleared = false
+  await update($, draft, now => {
+    cleared = matches(now, d)
+    return cleared ? null : now
+  })
+  return cleared
+}
+
+const discard = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
+  if (!(await removeDraft($, d))) return
+  if (d.status === 'working') stop?.(d.id)
+  else void recordEnd($, o, d, 'discarded')
+  await offerBack($)
+}
 
 /** A cancelled prompt as the row holds it: the person's words, with Try again, Edit, Send my original and Discard beside them. */
 const kept = async ($: EngineInterface, text: string, error: string): Promise<Draft> => ({ id: await $.clock.now(), status: 'failed', by: await read($, provider), original: text, improved: '', error })
@@ -741,10 +793,15 @@ const start = async ($: EngineInterface, o: PluginOptions, original: string, isP
   const id = at ?? (await $.clock.now())
   const base = { id, by: await read($, provider), original, improved: '' }
   await update($, draft, (): Draft => ({ ...base, status: 'working' }))
+  isStarting = false
   let done: Draft
   try {
     const work = improve($, o, base.by, original, isPush)
-    const gone = new Promise<never>((_, reject) => (stop = () => reject(new Error('Cancelled.'))))
+    const gone = new Promise<never>((_, reject) => {
+      stop = target => {
+        if (target === id) reject(new Error('Cancelled.'))
+      }
+    })
     // Whichever loses the race still settles later, with nobody waiting for it.
     work.catch(() => undefined)
     gone.catch(() => undefined)
@@ -765,7 +822,96 @@ const start = async ($: EngineInterface, o: PluginOptions, original: string, isP
     throw err
   })
 
+  // Not waited for: the rewrite can be sent before a skill is found.
+  if (isKept && done.status === 'ready' && !isPush && done.improved !== original.trim() && o.skills !== false && o.autoSend !== true) void suggest($, done).catch(() => undefined)
+
   return isKept ? done : undefined
+}
+
+// The skills the person turned down, by name, in $.store. They are not offered again.
+const REFUSED = 'refusedSkills'
+const refused = async ($: EngineInterface) => {
+  const list = await $.store.get(REFUSED)
+  return Array.isArray(list) ? list.filter(n => typeof n === 'string') : []
+}
+// Nothing from a prompt that holds a key is searched, so nothing is said about a search.
+const mayNotSearch = (d: Draft) => holdsKey(d.original) || holdsKey(d.improved)
+/** Looks for one skill that fits the draft `d` and offers it. Answers whether one was found. The row shows how it goes. */
+const suggest = async ($: EngineInterface, d: Draft) => {
+  // Push further swaps the draft under a search. A ready one for the same prompt takes the outcome; until then it stays with `d`, which push() moves.
+  const at = async () => {
+    const now = await read($, draft)
+    return now?.original === d.original && now.status === 'ready' ? now.id : d.id
+  }
+  const tell = async (now: Hunt | null) => {
+    const id = await at()
+    await update($, hunt, was => (was?.draft === id ? now && { ...now, draft: id } : was))
+  }
+  if (mayNotSearch(d)) return false
+  await update($, hunt, (): Hunt => ({ draft: d.id, status: 'looking' }))
+  try {
+    const has = await $.command.list()
+    // A follow-up says little on its own ("make it nicer"): its rewrite names the job.
+    const found = await findSkill($, d.kind === 'follow-up' ? d.improved : d.original, new Set([...has.map(c => c.name.replace(/^.*:/, '')), ...(await refused($))]))
+    // A skill offered or downloading for this draft meanwhile stays.
+    if (found && (await read($, draft))?.original === d.original) {
+      const id = await at()
+      await update($, skill, (now): Skill | null => (now?.draft === id ? now : { ...found, draft: id, status: 'offered' }))
+    }
+    await tell(found ? null : { draft: d.id, status: 'none' })
+    return !!found
+  } catch (error) {
+    await tell({ draft: d.id, status: 'failed' })
+    throw error
+  }
+}
+/** The card's Find a skill. Unlike the search that runs by itself, it says how it went. */
+const lookForSkill = async ($: EngineInterface, d: Draft) => {
+  const under = await read($, hunt)
+  if (under?.draft === d.id && under.status === 'looking') return
+  $.ui.toast('Ape-PI: looking for a skill on skills.sh…')
+  const isFound = await suggest($, d).catch(() => undefined)
+  if (!isFound) $.ui.toast(isFound === false ? 'Ape-PI: no skill on skills.sh clearly fits this prompt.' : 'Ape-PI: the skill search could not finish. Try again.')
+}
+/** Adds the line that uses an installed skill to the draft `id` it belongs to, once. Answers whether that draft has it. */
+const addUse = async ($: EngineInterface, id: number) => {
+  const s = await read($, skill)
+  const use = s?.draft === id ? s.use : undefined
+  let isThere = false
+  if (use) await update($, draft, now => {
+    isThere = now?.id === id && now.status === 'ready' && !sent.has(id)
+    return isThere && now && !now.improved.includes(use) ? { ...now, improved: `${now.improved}\n\n${use}` } : now
+  })
+  return isThere
+}
+
+const isIt = (now: Skill | null, s: Skill): now is Skill => now?.name === s.name && now.source === s.source && now.status === 'getting'
+/** The row's Get skill: downloads it, then adds a line to the rewrite that has Claude use it. A second press does nothing. */
+const getSkill = async ($: EngineInterface, s: Skill) => {
+  let isMine = false
+  await update($, skill, (now): Skill | null => {
+    isMine = now?.draft === s.draft && now.name === s.name && now.status === 'offered'
+    return isMine && now ? { ...now, status: 'getting', error: undefined } : now
+  })
+  if (!isMine) return
+  try {
+    const use = `Use the ${s.name} skill for this. Its instructions are in ${await installSkill($, s)}.`
+    // Push further may have moved the skill to a newer draft meanwhile. A push still running adds the line when it ends.
+    let at = s.draft
+    await update($, skill, (now): Skill | null => (isIt(now, s) ? ((at = now.draft), { ...now, status: 'had', use }) : now))
+    if (!(await addUse($, at)) && (await read($, draft))?.status !== 'working') $.ui.toast(`The ${s.name} skill is installed. Your prompt had already gone, so ask Claude to use it in your next one.`)
+  } catch (err) {
+    const error = clean(err instanceof Error ? err.message : String(err))
+    let at = -1
+    await update($, skill, (now): Skill | null => (isIt(now, s) ? ((at = now.draft), { ...now, status: 'offered', error }) : now))
+    // The row shows the error only beside the draft the skill was found for, while that one waits.
+    const shown = await read($, draft)
+    if (shown?.id !== at || shown.status !== 'ready') $.ui.toast(`The ${s.name} skill was not installed. ${error}`)
+  }
+}
+const refuseSkill = async ($: EngineInterface, s: Skill) => {
+  await update($, skill, now => (now?.draft === s.draft ? null : now))
+  await $.store.set(REFUSED, [...(await refused($)), s.name].slice(-200))
 }
 
 /** Sends `text` to Claude for the draft `d`. The draft goes only once Claude has taken it, and a second press does nothing. */
@@ -776,14 +922,14 @@ const send = async ($: EngineInterface, o: PluginOptions, d: Draft, text: string
   if ([...under.values()].includes(d.id)) return
   let isMine = false
   await update($, draft, (now): Draft | null => {
-    isMine = now?.id === d.id && now.status !== 'sending'
+    isMine = matches(now, d)
 
     return isMine ? { ...d, status: 'sending' } : now
   })
   if (!isMine) return
   const entered = await $.prompt.submit({ text, asUser: true }).catch(() => undefined)
   const isIn = entered !== undefined && entered.drop === undefined
-  await update($, draft, now => (now?.id !== d.id ? now : isIn ? null : { ...d, error: 'Claude did not take it. Try again.' }))
+  await update($, draft, now => (now?.id !== d.id ? now : isIn ? null : { ...d, error: `Claude did not take it. ${d.status === 'failed' ? 'Press Send my original again' : 'Try again'}.` }))
   if (isIn) void recordEnd($, o, d, end, text.length)
   await offerBack($)
 }
@@ -822,9 +968,24 @@ const noteDepth = async ($: EngineInterface) => {
   if (((await read($, setup)).isDeep ?? false) !== isDeep) await update($, setup, s => ({ ...s, isDeep }))
 }
 
+// The row's words under way from its box, by session. One Enter can reach the row twice: the second, with the same words, is the same prompt, so it is dropped and a Cancel gives the prompt back once.
+const fromRow = new Set<string>()
+
 // From the row's own box: nothing is waiting in the chat box, so a rewrite that needs no approval is sent from here.
 const fromBox = async ($: EngineInterface, o: PluginOptions, text: string) => {
   if (!text.trim()) return
+  // Keyed by session too: the same words typed in another session are another prompt.
+  const key = JSON.stringify([await $.session.id().catch(() => ''), text])
+  if (fromRow.has(key)) return
+  fromRow.add(key)
+  try {
+    await fromBoxOnce($, o, text)
+  } finally {
+    fromRow.delete(key)
+  }
+}
+
+const fromBoxOnce = async ($: EngineInterface, o: PluginOptions, text: string) => {
   // A row taken by another prompt meanwhile, or a rewrite that cannot start, gives the prompt back like a cancelled one.
   let isBegun = false
   const d = await read($, draft)
@@ -843,14 +1004,20 @@ const fromBox = async ($: EngineInterface, o: PluginOptions, text: string) => {
 const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
   let isMine = false
   await update($, draft, now => {
-    isMine = now?.id === d.id && now.status === 'ready'
+    isMine = matches(now, d)
 
     return isMine ? null : now
   })
   if (!isMine) return
   // A pushed rewrite adds the most, so it is never sent from here: it waits to be read.
   const pushed = await start($, o, d.original, true).catch(() => null)
-  if (pushed?.status === 'ready') return void recordEnd($, o, d, 'pushed')
+  if (pushed?.status === 'ready') {
+    // The skill was found for these same words, so it moves along, and so does the line that uses it.
+    await update($, skill, now => (now?.draft === d.id ? { ...now, draft: pushed.id } : now))
+    await update($, hunt, now => (now?.draft === d.id ? { ...now, draft: pushed.id } : now))
+    await addUse($, pushed.id)
+    return void recordEnd($, o, d, 'pushed')
+  }
   // A push that failed, could not start or was cancelled costs nothing: the first rewrite is back, unless another prompt is held by now.
   const error = pushed ? `Push further did not work. ${pushed.error ?? ''}` : pushed === null ? 'Push further did not work.' : 'Push further was cancelled.'
   let isBack = false
@@ -859,6 +1026,8 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
 
     return isBack ? { ...d, error } : now
   })
+  // A skill can have landed while the push ran.
+  if (isBack) await addUse($, d.id)
   // The push itself ended as a failure or a cancel. The first rewrite is still open: its own end is written down when it comes.
   if (pushed) void recordEnd($, o, pushed, 'failed')
   else if (pushed === undefined) void recordEnd($, o, { by: d.by, original: d.original }, 'cancelled')
@@ -870,7 +1039,7 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
 const retry = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
   let isMine = false
   await update($, draft, now => {
-    isMine = now?.id === d.id
+    isMine = matches(now, d)
 
     return isMine ? null : now
   })
@@ -883,8 +1052,12 @@ const pick = async ($: EngineInterface, o: PluginOptions, value: string) => {
   // The old service's models go at once: the new list can take a while.
   await update($, setup, s => ({ ...s, connecting: '', problem: '', isNaming: false, models: [] }))
   // A rewrite under way was for the old choice: its prompt goes back to the box.
-  await update($, draft, now => (now?.status === 'working' ? null : now))
-  stop?.()
+  let cancelled: number | undefined
+  await update($, draft, now => {
+    cancelled = now?.status === 'working' ? now.id : undefined
+    return cancelled === undefined ? now : null
+  })
+  if (cancelled !== undefined) stop?.(cancelled)
   await offerBack($)
   await $.store.set('provider', value)
   if (value === 'codex') await checkCodex($)
@@ -898,14 +1071,34 @@ const setView = async ($: EngineInterface, next: View) => {
 }
 
 const edit = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
+  if (!matches(await read($, draft), d) || [...under.values()].includes(d.id)) return
   const text = d.improved || d.original
   const { isFilled } = await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))
   if (!isFilled) return $.ui.toast('The chat box is busy. Close what is open there, then press Edit again.')
-  await update($, passNext, () => text)
-  // An earlier rewrite still waiting in the box is replaced by this one, unsent.
-  if (editing) void recordEnd($, o, editing, 'discarded')
-  editing = d.status === 'ready' ? d : undefined
-  await clear($)
+  // Install the one-use handoff before the empty row becomes visible. Enter can arrive
+  // before the state write answers, so never put the handoff back after a successful write.
+  const previous = editing
+  let cleared = false
+  const rollback = () => {
+    if (editing === d) editing = previous
+  }
+  try {
+    await update($, draft, now => {
+      cleared = matches(now, d)
+      if (!cleared) {
+        rollback()
+        return now
+      }
+      editing = d
+      return null
+    })
+  } catch (err) {
+    rollback()
+    throw err
+  }
+  if (!cleared) return
+  if (previous) void recordEnd($, o, previous, 'discarded')
+  await offerBack($)
 }
 
 export const register: Register = (on, options) => {
@@ -932,15 +1125,18 @@ export const register: Register = (on, options) => {
       await refresh($, 'models', chosen)
       await update($, setup, s => ({ ...s, connecting: '', link: '', problem: '', isNaming: false, keyed: Object.keys(saved) }))
       if (isInteractive) {
+        const who = await read($, provider)
+        // Load the dropdown while counting turns. A slow service must not hold up the session.
+        void listModels($, options, who).catch(() => undefined)
         await noteDepth($)
-        if ((await read($, provider)) === 'codex') await checkCodex($)
-        // Not awaited: a slow service must not hold up the session.
-        void listModels($, options, await read($, provider))
+        if (who === 'codex') await checkCodex($)
       }
     } catch {
       await update($, provider, () => 'off').catch(() => undefined)
     }
-    await update($, passNext, () => '')
+    editing = undefined
+    await update($, skill, now => (now?.status === 'getting' ? null : now))
+    await update($, hunt, now => (now?.status === 'looking' ? null : now))
     // A reload mid-rewrite: the prompt is kept, with Try again beside it.
     await update($, draft, (now): Draft | null =>
       now?.status === 'working' || now?.status === 'sending'
@@ -953,23 +1149,35 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     const isTyped = e.origin.kind === 'composer' || e.origin.kind === 'bridge' || e.origin.kind === 'sdk'
-    if (!isInteractive || !isTyped || e.command || e.isMeta || e.attachments?.length) return next(e)
+    /** An edited rewrite on its way, with an image or while Ape-PI is off too: sent on as it is, and its one pass is used. Refused, it is still the person's, and the next Enter sends it. */
+    const passEdited = () => {
+      const was = editing
+      if (!was || !isAbout(e.text, was.improved || was.original)) return undefined
+      editing = undefined
+
+      return after(next(e), () => recordEnd($, options, was, e.text.trim() === was.improved ? 'sent' : 'edited', e.text.length), () => (editing ??= was))
+    }
+    if (!isInteractive || !isTyped || e.command || e.isMeta) return next(e)
+    // With an image, a few words ("like this") are a prompt of their own: the edited one is still in the box.
+    if (e.attachments?.length) return (editing && topicsOf(e.text).size * 2 >= topicsOf(editing.improved || editing.original).size && passEdited()) || next(e)
     await noteDepth($)
+    const passed = passEdited()
+    if (passed) return passed
     const who = await read($, provider)
     // An AI that is not connected holds nothing: the row offers Connect, and the prompt goes as typed.
     if (who === 'off' || !isConnected(who, options, await read($, setup))) return next(e)
-    const edited = await read($, passNext)
-    if (edited) {
-      await update($, passNext, () => '')
-      // What became of the rewrite that Edit put in the box: sent as it stood, sent changed, or dropped for another prompt.
-      const was = editing
-      editing = undefined
-      if (isAbout(e.text, edited)) return after(next(e), () => was && recordEnd($, options, was, e.text.trim() === was.improved ? 'sent' : 'edited', e.text.length))
-      if (was) void recordEnd($, options, was, 'discarded')
-    }
+    if (editing) void recordEnd($, options, editing, 'discarded')
+    editing = undefined
     if (!isWorthImproving(e.text, options) || live(await read($, draft))) return next(e)
 
-    const id = await $.clock.now()
+    // Two submits can pass the check above before either has a draft: the later one goes as typed, as when a draft is held.
+    if (isStarting) return next(e)
+    isStarting = true
+    countClear($, options, e.text)
+    const id = await $.clock.now().catch(err => {
+      isStarting = false
+      throw err
+    })
     under.set(e.text, id)
     try {
       // Awaited here: time spent inside a `$` call does not count against the hook's budget.
@@ -986,9 +1194,12 @@ export const register: Register = (on, options) => {
       if (d.status === 'failed') {
         await letGo($, id)
         const why = d.error ?? 'The rewrite failed.'
-        $.ui.toast(`Ape-PI: ${why}${/[.!?]$/.test(why) ? '' : '.'} Your prompt went to Claude as typed.`)
 
-        return after(next(e), () => recordEnd($, options, d, 'failed', e.text.length))
+        return after(next(e), () => {
+          $.ui.toast(`Ape-PI: ${why}${/[.!?]$/.test(why) ? '' : '.'} Your prompt went to Claude as typed.`)
+
+          return recordEnd($, options, d, 'failed', e.text.length)
+        })
       }
       const isUnchanged = d.status === 'ready' && d.improved === e.text.trim()
       if (isUnchanged || canAuto(options, d)) {
@@ -1004,6 +1215,7 @@ export const register: Register = (on, options) => {
       thrown.set(e.text, id)
       throw err
     } finally {
+      isStarting = false
       // Only its own entry: the same words typed again meanwhile are a newer hook's, which may still be running.
       if (under.get(e.text) === id) under.delete(e.text)
     }
@@ -1029,31 +1241,41 @@ export const register: Register = (on, options) => {
     if (e.props.hasSurvey) return next(e)
 
     const { Box, Button, Input, Link, Select, Text } = $.ui.resolve(e)
-    // The terminal draws no Svg: there the name stands alone.
+    // The terminal draws no Svg: there a clay diamond stands for the logo, and the walk is left out.
     const Svg = e.surface === 'terminal' ? undefined : $.ui.resolve(e).Svg
+    const mark = Svg ? <Svg source={LOGO} alt="Ape-PI logo" width={24} height={24} /> : <Text color="claude">◆</Text>
     const who = await read($, provider)
     const d = live(await read($, draft))
     const s = await read($, setup)
     const all = names(options)
     const v = await read($, view)
+    const tip = await read($, skill)
+    const search = await read($, hunt)
     self = e.plugin ?? self
     // Minimized: one line. A prompt waiting for approval, and Connect steps under way, still show in full.
     if (v.isMini && !d && !s.connecting) {
       return (
-        <Box>
-          {Svg ? <Svg source={LOGO} alt="Ape-PI logo" width={22} height={22} /> : <Text> </Text>}
-          <Text bold> Ape-PI </Text>
-          <Text dimColor>{all[who] ?? who} </Text>
-          <Button key="maximize" plain label="Maximize" onPress={() => setView($, { isMini: false, isSolo: false })} />
+        <Box key="row" flexDirection="column" paddingX="sm" paddingY="xs">
+          <Box alignItems="center" columnGap="md">
+            <Box alignItems="center" columnGap="xs">
+              {mark}
+              <Text weight="semibold">Ape-PI</Text>
+            </Box>
+            <Text dimColor size="footnote">{all[who] ?? who}</Text>
+            <Box flexGrow={1} />
+            <Button key="maximize" plain dimColor label="Maximize" onPress={() => setView($, { isMini: false, isSolo: false })} />
+          </Box>
         </Box>
       )
     }
     // The app skips a handler that runs over 10 s, and a rewrite or a send can: those start the work and return.
     // Wraps: on a narrow window the buttons drop to a second line instead of running over each other.
     const rows = [
-      <Box flexWrap="wrap">
-        {Svg ? <Svg source={LOGO} alt="Ape-PI logo" width={22} height={22} /> : <Text> </Text>}
-        <Text bold> Ape-PI </Text>
+      <Box flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+        <Box alignItems="center" columnGap="xs">
+          {mark}
+          <Text weight="semibold">Ape-PI</Text>
+        </Box>
         <Select
           key="provider"
           label="improve with"
@@ -1061,11 +1283,10 @@ export const register: Register = (on, options) => {
           options={Object.entries(all).map(([value, label]) => ({ value, label }))}
           onSelect={value => void pick($, options, value)}
         />
-        {who !== 'off' && isConnected(who, options, s) ? <Text color="green"> connected</Text> : <Text> </Text>}
-        {s.keyed?.includes(who) ? <Button key="disconnect" label="Disconnect" dimColor onPress={() => void disconnect($, who)} /> : <Text> </Text>}
-        {!apis(options)[who] || !isConnected(who, options, s) ? (
-          <Text> </Text>
-        ) : s.models?.length ? (
+        {/* Not for Claude, which needs no connection, nor beside Disconnect, which says it already. */}
+        {who !== 'off' && who !== 'claude' && !s.keyed?.includes(who) && isConnected(who, options, s) ? <Text color="success" size="footnote">connected</Text> : null}
+        {s.keyed?.includes(who) ? <Button key="disconnect" plain dimColor label="Disconnect" onPress={() => void disconnect($, who)} /> : null}
+        {!apis(options)[who] || !isConnected(who, options, s) ? null : s.models?.length ? (
           <Select
             key="model"
             label="model"
@@ -1073,33 +1294,44 @@ export const register: Register = (on, options) => {
             options={[...new Set([apis(options)[who]?.model || '', ...s.models.slice(0, MAX_LISTED)])].filter(Boolean).map(value => ({ value, label: value }))}
             onSelect={value => void setModel($, who, value)}
           />
-        ) : (
-          <Text> </Text>
-        )}
+        ) : null}
         {/* Beside a full list too: a service can offer more models than the dropdown holds. */}
         {apis(options)[who] && isConnected(who, options, s) && s.models?.length >= MAX_LISTED ? (
-          <Button key="othermodel" plain label="Other model" onPress={() => update($, setup, now => ({ ...now, isNaming: !now.isNaming }))} />
-        ) : !apis(options)[who] || !isConnected(who, options, s) || s.models?.length ? (
-          <Text> </Text>
-        ) : (
+          <Button key="othermodel" plain dimColor label="Other model" onPress={() => update($, setup, now => ({ ...now, isNaming: !now.isNaming }))} />
+        ) : !apis(options)[who] || !isConnected(who, options, s) || s.models?.length ? null : (
           <Button
             key="model"
             plain
-            label={`Model: ${apis(options)[who]?.model || 'first installed'}`}
+            dimColor
+            label={apis(options)[who]?.model || 'Model: first installed'}
             onPress={() => update($, setup, now => ({ ...now, isNaming: !now.isNaming }))}
           />
         )}
-        <Text> </Text>
-        <Button key="minimize" plain label="Minimize" onPress={() => setView($, { isMini: true, isSolo: false })} />
-        <Text> </Text>
-        <Button
-          key="solo"
-          plain
-          label={v.isSolo ? 'Show other plugins' : 'Hide other plugins'}
-          onPress={() => setView($, { isMini: false, isSolo: !v.isSolo })}
-        />
-        <Text> </Text>
-        <Button key="learning" plain label={s.isCounting ? 'Hide learning' : 'Learning'} onPress={() => update($, setup, now => ({ ...now, isCounting: !now.isCounting }))} />
+        {/* The quiet controls keep to the right edge as one group; on a narrow window the group drops to its own line, still right-aligned. */}
+        <Box flexGrow={1} justifyContent="flex-end" alignItems="center" columnGap="sm">
+          {/* Up here, not beside Send: under a long rewrite the card's buttons are out of sight. */}
+          {d?.status === 'ready' && options.skills !== false && tip?.draft !== d.id && !mayNotSearch(d) && !(search?.draft === d.id && search.status === 'looking') ? <Button key="findskill" plain label="Find a skill" onPress={() => void lookForSkill($, d)} /> : null}
+          <Button
+            key="minimize"
+            plain
+            dimColor
+            label="Minimize"
+            onPress={() => {
+              // The row stays open for a held prompt and for Connect steps: without a word, the press would look dead.
+              if (d || s.connecting) $.ui.toast('Ape-PI: the row shrinks once this is done.')
+
+              return setView($, { isMini: true, isSolo: false })
+            }}
+          />
+          <Button
+            key="solo"
+            plain
+            dimColor
+            label={v.isSolo ? 'Show others' : 'Hide others'}
+            onPress={() => setView($, { isMini: false, isSolo: !v.isSolo })}
+          />
+          <Button key="learning" plain dimColor label={s.isCounting ? 'Hide learning' : 'Learning'} onPress={() => update($, setup, now => ({ ...now, isCounting: !now.isCounting }))} />
+        </Box>
       </Box>,
     ]
 
@@ -1109,33 +1341,35 @@ export const register: Register = (on, options) => {
       const count = (end: End, kind?: string) => (rec?.entries ?? []).filter(x => x.end === end && (kind === undefined || x.kind === kind)).length
       const lit = Object.keys(KINDS).filter(kind => rec?.adjust[kind]?.phase === 'trial' || rec?.adjust[kind]?.phase === 'kept')
       rows.push(
-        <Text dimColor>
-          {options.learn === false
-            ? 'Learning is off in the settings: nothing is recorded and nothing is adjusted.'
-            : !rec
-              ? 'The record could not be read.'
-              : rec.entries.length === 0
-                ? 'Nothing is on record yet. It is kept on this computer only.'
-                : `What you did with each rewrite, counted on this computer since ${rec.since}. It does not say a rewrite helped: Send is also the easy choice, and Ape-PI cannot see what Claude made of it.`}
-        </Text>,
-        ...KIND_IDS.filter(kind => rec?.entries.some(x => x.kind === kind)).map(kind => (
-          <Text>
-            {(Object.hasOwn(KINDS, kind) && KINDS[kind]) || 'a prompt'}: {count('sent', kind)} sent as written, {count('edited', kind)} edited, {count('original', kind)} your original sent, {count('discarded', kind)} discarded
-          </Text>
-        )),
-        ...(rec && rec.entries.length > 0 ? [<Text dimColor>Also: {count('pushed')} pushed further, {count('failed')} failed, {count('cancelled')} cancelled, {count('unread')} sent without being read.</Text>] : []),
-        ...lit.map(kind => (
+        <Box flexDirection="column" borderStyle="round" borderColor="subtle" borderDimColor paddingX="sm">
           <Text dimColor>
-            Staying closer to your words is on for {KINDS[kind]}, {rec?.adjust[kind]?.phase === 'trial' ? `on trial for ${MIN} outcomes` : 'and kept'}: {rec?.adjust[kind]?.seen} so far.
+            {options.learn === false
+              ? 'Learning is off in the settings: nothing is recorded and nothing is adjusted.'
+              : !rec
+                ? 'The record could not be read.'
+                : rec.entries.length === 0
+                  ? 'Nothing is on record yet. It is kept on this computer only.'
+                  : `What you did with each rewrite, counted on this computer since ${rec.since}. It does not say a rewrite helped: Send is also the easy choice, and Ape-PI cannot see what Claude made of it.`}
           </Text>
-        )),
-        ...(rec && lit.length === 0 ? [<Text dimColor>No wording is adjusted{adjusts(options, who) ? '' : ', and none is while another AI rewrites, "Send without asking" is on or the style is not sharpen'}.</Text>] : []),
-        ...(rec && lit.length > 0 && !adjusts(options, who)
-          ? [<Text dimColor>It is not added as things are set now: only with Claude as the rewriter, "Send without asking" off and the style sharpen. Another AI is never sent it.</Text>]
-          : []),
-        <Box>
-          <Button key="forget" label="Forget" onPress={() => void forget($)} />
-          <Text dimColor> erases this record and nothing else.</Text>
+          {KIND_IDS.filter(kind => rec?.entries.some(x => x.kind === kind)).map(kind => (
+            <Text>
+              {(Object.hasOwn(KINDS, kind) && KINDS[kind]) || 'a prompt'}: {count('sent', kind)} sent as written, {count('edited', kind)} edited, {count('original', kind)} your original sent, {count('discarded', kind)} discarded
+            </Text>
+          ))}
+          {rec && rec.entries.length > 0 ? <Text dimColor>Also: {count('pushed')} pushed further, {count('failed')} failed, {count('cancelled')} cancelled, {count('unread')} sent without being read.</Text> : null}
+          {lit.map(kind => (
+            <Text dimColor>
+              Staying closer to your words is on for {KINDS[kind]}, {rec?.adjust[kind]?.phase === 'trial' ? `on trial for ${MIN} outcomes` : 'and kept'}: {rec?.adjust[kind]?.seen} so far.
+            </Text>
+          ))}
+          {rec && lit.length === 0 ? <Text dimColor>No wording is adjusted{adjusts(options, who) ? '' : ', and none is while another AI rewrites, "Send without asking" is on or the style is not sharpen'}.</Text> : null}
+          {rec && lit.length > 0 && !adjusts(options, who) ? (
+            <Text dimColor>It is not added as things are set now: only with Claude as the rewriter, "Send without asking" off and the style sharpen. Another AI is never sent it.</Text>
+          ) : null}
+          <Box alignItems="center" columnGap="sm">
+            <Button key="forget" label="Forget" onPress={() => void forget($)} />
+            <Text dimColor>erases this record and nothing else.</Text>
+          </Box>
         </Box>,
       )
     }
@@ -1154,51 +1388,93 @@ export const register: Register = (on, options) => {
     }
 
     if (d?.status === 'working' || d?.status === 'sending') {
+      // The words sit in their own bordered box, above the drawing, so they are seen first.
       rows.push(
-        <Box>
-          <Text dimColor>{d.status === 'sending' ? 'Sending to Claude… ' : `${all[d.by] ?? d.by} is improving your prompt… `}</Text>
-          {d.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => clear($)} /> : <Text> </Text>}
+        <Box flexWrap="wrap" alignItems="center" columnGap="sm" borderStyle="round" borderColor={EMBER} borderDimColor paddingX="sm">
+          <Text color="claude" weight="semibold">{d.status === 'sending' ? 'Sending to Claude…' : `${all[d.by] ?? d.by} is improving your prompt…`}</Text>
+          {d.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => discard($, options, d)} /> : null}
         </Box>,
+        // The one thing that moves. Interactive: the sandboxed frame is what runs its animation.
+        <Box>{Svg ? <Svg source={THINKING} alt="Thinking: a monkey evolving into a Neanderthal" width={728} height={168} isInteractive /> : <Text color="claude">░▒▓</Text>}</Box>,
       )
     } else if (d) {
       const isReady = d.status === 'ready'
       rows.push(
-        <Text dimColor>You wrote: {clean(clip(d.original, 300))}</Text>,
-        ...(d.saw ? [<Text dimColor>Claude used: {d.saw}</Text>] : []),
-        ...(isReady && (d.kind || d.goal) ? [<Text dimColor>Read as {(Object.hasOwn(KINDS, d.kind ?? '') && KINDS[d.kind ?? '']) || 'a prompt'}{d.goal ? `: ${d.goal}` : '.'}</Text>] : []),
-        ...(isReady && d.doubt ? [<Text color="yellow">Check before sending. {d.doubt}</Text>] : []),
-        ...(isReady && d.mended ? [<Text dimColor>Mended after a check. {d.mended}</Text>] : []),
-        ...(isReady && d.hold && options.autoSend === true && !d.doubt && !d.mended ? [<Text dimColor>Not sent without asking: {d.hold}.</Text>] : []),
-        isReady ? <Text>{d.improved.length > SHOWN ? `${d.improved.slice(0, SHOWN)}… (${d.improved.length - SHOWN} more characters are sent too: press Edit to read them all)` : d.improved}</Text> : <Text color="red">{d.error ?? 'It failed.'}</Text>,
-        ...(isReady && d.error ? [<Text color="red">{d.error}</Text>] : []),
-        <Box>
-          {d.status === 'ready' ? (
-            <Button key="send" label="Send to Claude" variant="primary" onPress={() => void send($, options, d, d.improved, 'sent')} />
+        // The card: a dim clay rounded border. It draws the same on the terminal.
+        <Box flexDirection="column" rowGap="xs" borderStyle="round" borderColor={EMBER} borderDimColor paddingX="sm">
+          <Text dimColor size="footnote">You wrote: {clean(clip(d.original, 300))}</Text>
+          {d.saw ? <Text dimColor size="footnote">Claude used: {d.saw}</Text> : null}
+          {isReady && (d.kind || d.goal) ? <Text dimColor size="footnote">Read as {(Object.hasOwn(KINDS, d.kind ?? '') && KINDS[d.kind ?? '']) || 'a prompt'}{d.goal ? `: ${d.goal}` : '.'}</Text> : null}
+          {isReady && d.doubt ? <Text color="warning">Check before sending. {d.doubt}</Text> : null}
+          {isReady && d.mended ? <Text dimColor size="footnote">Mended after a check. {d.mended}</Text> : null}
+          {isReady && d.hold && options.autoSend === true && !d.doubt && !d.mended ? <Text dimColor size="footnote">Not sent without asking: {d.hold}.</Text> : null}
+          {isReady ? (
+            <Text size="body" weight="medium">{d.improved.length > SHOWN ? `${d.improved.slice(0, SHOWN)}… (${d.improved.length - SHOWN} more characters are sent too: press Edit to read them all)` : d.improved}</Text>
           ) : (
-            <Button key="retry" label="Try again" onPress={() => void retry($, options, d)} />
+            <Text color="error">{d.error ?? 'It failed.'}</Text>
           )}
-          <Text> </Text>
-          <Button key="edit" label="Edit" onPress={() => edit($, options, d)} />
-          <Text> </Text>
-          {/* The same prompt again, taken as far as it will go. A pick from the chat is meant to stay small, whatever the rewriter called it. */}
-          {isReady && d.kind !== 'follow-up' && !pointsBack(d.original) ? <Button key="push" label="Push further" onPress={() => void push($, options, d)} /> : <Text> </Text>}
-          <Text> </Text>
-          <Button key="original" label="Send my original" onPress={() => void send($, options, d, d.original, 'original')} />
-          <Text> </Text>
-          <Button key="discard" label="Discard" onPress={() => clear($).then(() => void recordEnd($, options, d, 'discarded'))} />
-          {d.ms === undefined ? <Text> </Text> : <Text dimColor>  {all[d.by] ?? d.by}, {(d.ms / 1000).toFixed(1)} s</Text>}
+          {isReady && d.error ? <Text color="error">{d.error}</Text> : null}
+          <Box flexWrap="wrap" alignItems="center" columnGap="sm" paddingTop={1}>
+            {isReady ? (
+              <Button key="send" label="Send to Claude" variant="primary" onPress={() => void send($, options, d, d.improved, 'sent')} />
+            ) : (
+              <Button key="retry" label="Try again" onPress={() => void retry($, options, d)} />
+            )}
+            <Button key="edit" label="Edit" onPress={() => edit($, options, d)} />
+            {/* The same prompt again, taken as far as it will go. A pick from the chat is meant to stay small, whatever the rewriter called it. */}
+            {isReady && d.kind !== 'follow-up' && !pointsBack(d.original) ? <Button key="push" label="Push further" onPress={() => void push($, options, d)} /> : null}
+            <Button key="original" plain label="Send my original" onPress={() => void send($, options, d, d.original, 'original')} />
+            <Button key="discard" plain dimColor label="Discard" onPress={() => discard($, options, d)} />
+            <Box flexGrow={1} />
+            {d.ms === undefined ? null : <Text dimColor tabular size="caption">{all[d.by] ?? d.by}, {(d.ms / 1000).toFixed(1)} s</Text>}
+          </Box>
         </Box>,
       )
+      if (isReady && tip?.draft === d.id) {
+        // Above the card: under a long rewrite it was past the visible part, and the row grows upwards, so the card's buttons stay put.
+        rows.splice(1, 0,
+          <Box alignItems="center" columnGap="md" borderStyle="round" borderColor={EMBER} paddingX="sm">
+            {Svg ? <Svg source={FOUND} alt="A Neanderthal cheering: a skill was found" width={104} height={88} isInteractive /> : null}
+            <Box flexDirection="column" flexShrink={1}>
+              {tip.status === 'offered' ? <Text color="claude" weight="semibold">Skill found</Text> : null}
+              <Text>{tip.status === 'had' ? `The ${tip.name} skill is installed${tip.use && d.improved.includes(tip.use) ? ', and the prompt now tells Claude to use it' : ''}.` : `This skill may help: ${tip.name}. ${clip(tip.about, 160)}`}</Text>
+              {tip.status === 'had' ? null : <Text dimColor size="footnote">By {tip.source}, {tip.installs.toLocaleString('en-US')} installs{tip.warning ? '' : ', no audit warnings'}. Found on skills.sh by searching "{tip.words}". A skill can run commands as you, so read it first if you don't know the author.</Text>}
+              {tip.warning && tip.status !== 'had' ? <Text color="warning">One security audit, by {tip.warning.replace(/-/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase())}, gave this skill a warning. The others passed it.</Text> : null}
+              {tip.error ? <Text color="error">{tip.error}</Text> : null}
+              {tip.status === 'offered' ? (
+                <Box flexWrap="wrap" alignItems="center" columnGap="sm">
+                  <Button key="getskill" label="Get skill" onPress={() => void getSkill($, tip)} />
+                  <Link href={skillPage(tip)} label="Read it first" />
+                  {tip.warning ? <Link href={warningPage(tip)} label="Read the warning" /> : null}
+                  <Button key="noskill" plain dimColor label="Not this one" onPress={() => void refuseSkill($, tip)} />
+                </Box>
+              ) : tip.status === 'getting' ? <Text dimColor>Downloading the skill…</Text> : null}
+            </Box>
+          </Box>,
+        )
+      } else if (isReady && search?.draft === d.id) {
+        const isLooking = search.status === 'looking'
+        const alt = isLooking ? 'A Neanderthal looking around for a skill' : 'A Neanderthal shrugging: no skill was found'
+        rows.splice(1, 0,
+          <Box alignItems="center" columnGap="md" borderStyle="round" borderColor={EMBER} borderDimColor paddingX="sm">
+            {Svg ? <Svg source={isLooking ? SEARCHING : NOT_FOUND} alt={alt} width={104} height={88} isInteractive /> : null}
+            <Box flexDirection="column" flexShrink={1}>
+              <Text color={isLooking ? 'claude' : undefined} weight="semibold">{isLooking ? 'Looking for a skill…' : search.status === 'none' ? 'No skill found' : 'The skill search failed'}</Text>
+              <Text dimColor size="footnote">{isLooking ? 'Searching skills.sh and checking the audits.' : search.status === 'none' ? 'Nothing on skills.sh clearly fits this prompt.' : 'The search did not finish. Press Find a skill to try again.'}</Text>
+            </Box>
+          </Box>,
+        )
+      }
     } else if (who === 'off') {
       rows.push(<Text dimColor>Pick an AI and it rewrites each prompt the way an expert Claude Code user would. You approve it first.</Text>)
     } else if (who === 'codex' && s.codex === 'missing') {
       rows.push(
         <Text dimColor>Codex is OpenAI's command-line tool. It lets Ape-PI use your ChatGPT plan with no API key, but it is not installed.</Text>,
-        <Box>
+        <Box flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="xs">
           <Link href="https://github.com/openai/codex#quickstart" label="1. Install Codex" />
-          <Text dimColor> 2. </Text>
+          <Text dimColor>2.</Text>
           <Button key="recheck" label="Check again" variant="primary" onPress={() => void checkCodex($)} />
-          <Text dimColor> Or pick another AI: Claude needs no setup.</Text>
+          <Text dimColor>Or pick another AI: Claude needs no setup.</Text>
         </Box>,
       )
     } else if (who === 'codex' && s.codex !== 'ok') {
@@ -1206,10 +1482,10 @@ export const register: Register = (on, options) => {
         s.codex === '' ? (
           <Text dimColor>Checking Codex…</Text>
         ) : (
-          <Box>
-            <Text dimColor>Codex is installed but signed out. </Text>
+          <Box flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="xs">
+            <Text dimColor>Codex is installed but signed out.</Text>
             <Button key="connect" label="Connect Codex" variant="primary" onPress={() => void connectCodex($)} />
-            <Text dimColor> opens the ChatGPT sign-in in your browser.</Text>
+            <Text dimColor>It opens the ChatGPT sign-in in your browser.</Text>
           </Box>
         ),
       )
@@ -1218,13 +1494,13 @@ export const register: Register = (on, options) => {
       const short = all[who] ?? who
       rows.push(
         api?.note ? (
-          <Box flexWrap="wrap">
-            <Text dimColor>{api.note} Until you agree, prompts go to Claude as typed. </Text>
+          <Box flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="xs">
+            <Text dimColor>{api.note} Until you agree, prompts go to Claude as typed.</Text>
             <Button key="connect" label={`Use ${short}`} variant="primary" onPress={() => void agree($, options, who)} />
           </Box>
         ) : s.connecting !== who ? (
-          <Box>
-            <Text dimColor>{short} is not connected, so prompts go to Claude as typed. </Text>
+          <Box flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="xs">
+            <Text dimColor>{short} is not connected, so prompts go to Claude as typed.</Text>
             <Button key="connect" label={`Connect ${short}`} variant="primary" onPress={() => void openConnect($, options, who)} />
           </Box>
         ) : (
@@ -1235,7 +1511,7 @@ export const register: Register = (on, options) => {
               <Link href={s.link} label={api?.how === 'code' ? `Open the ${short} sign-in page` : `Open the ${short} key page`} />
             </Box>
             <Text dimColor>2. {api?.steps}</Text>
-            {s.problem ? <Text color="red">{s.problem}</Text> : <Text dimColor>It is tested with one call, then saved on this computer in Ape-PI's settings file.</Text>}
+            {s.problem ? <Text color="error">{s.problem}</Text> : <Text dimColor>It is tested with one call, then saved on this computer in Ape-PI's settings file.</Text>}
             <Input
               key="apikey"
               placeholder={api?.how === 'code' ? 'Paste the code' : 'Paste the API key'}
@@ -1248,10 +1524,9 @@ export const register: Register = (on, options) => {
     } else if (who !== 'off') {
       if (who !== 'claude' && s.isDeep && !s.isTipHidden) {
         rows.push(
-          <Box flexWrap="wrap">
-            <Text dimColor>{all[who] ?? who} can't see this chat, so its rewrites may miss what you already covered. Claude can. </Text>
+          <Box flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="xs">
+            <Text dimColor>{all[who] ?? who} can't see this chat, so its rewrites may miss what you already covered. Claude can.</Text>
             <Button key="useclaude" label="Use Claude" onPress={() => void pick($, options, 'claude')} />
-            <Text> </Text>
             <Button key="hidetip" plain label="Hide" onPress={() => update($, setup, now => ({ ...now, isTipHidden: true }))} />
           </Box>,
         )
@@ -1261,14 +1536,21 @@ export const register: Register = (on, options) => {
       rows.push(
         <Input
           key="rough"
-          placeholder="Rough prompt here, or type in the chat box as usual"
+          placeholder="Type a rough prompt"
           submitLabel="Improve"
           onSubmit={value => void fromBox($, options, value)}
         />,
       )
     }
 
-    return <Box flexDirection="column">{rows}</Box>
+    // No `blur` here: every plugin's row shares one limit on it, and past that the engine drops a whole row, this one where it comes last.
+    return (
+      <Box key="row" flexDirection="column" paddingX="sm" paddingY="xs">
+        <Box flexDirection="column" rowGap={Svg ? 'md' : 'sm'}>
+          {rows}
+        </Box>
+      </Box>
+    )
     // The engine asks this when the row above could not be drawn. A prompt the row holds must still be reachable: the plainest row that can send it or let it go.
   }).catch(async ($, e, next) => {
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -1277,25 +1559,24 @@ export const register: Register = (on, options) => {
       d = live(await read($, draft))
     } catch {
       // Not even the draft can be read. The row still stands and says so; nothing is written, so a prompt it holds stays held.
-      return <Text color="red">Ape-PI could not read its row. A prompt it holds is kept.</Text>
+      return <Text color="error">Ape-PI could not read its row. A prompt it holds is kept.</Text>
     }
     if (!d) return next(e)
     const held = d
 
     return (
       <Box flexDirection="column">
-        <Text color="red">Ape-PI could not draw its row. Your prompt is kept.</Text>
+        <Text color="error">Ape-PI could not draw its row. Your prompt is kept.</Text>
         {/* This row shows no rewrite, so nothing sent from it counts as a choice against one that was read: the prompt went as typed after a failure. */}
-        <Box>
-          {held.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => clear($)} /> : <Button key="original" label="Send my original" onPress={() => void send($, options, held, held.original, 'failed')} />}
-          <Text> </Text>
-          <Button key="discard" label="Discard" onPress={() => clear($).then(() => void recordEnd($, options, held, 'discarded'))} />
+        <Box columnGap="sm">
+          {held.status === 'working' ? <Button key="cancel" label="Cancel" onPress={() => discard($, options, held)} /> : <Button key="original" label="Send my original" onPress={() => void send($, options, held, held.original, 'failed')} />}
+          <Button key="discard" label="Discard" onPress={() => discard($, options, held)} />
         </Box>
       </Box>
     )
   })
 
-  // "Hide other plugins": the rows above the prompt are the engine's list, and a mod may leave some out.
+  // "Hide others": the rows above the prompt are the engine's list, and a mod may leave some out.
   // Nothing is hidden unless Ape-PI's own row is there to bring the others back from.
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const mine = e.props.rows.filter(row => row.plugin === self)

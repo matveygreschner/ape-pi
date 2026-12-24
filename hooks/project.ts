@@ -99,8 +99,19 @@ const closest = (files: readonly string[], text: string) => {
     .map(x => x.file)
 }
 // Declared functions, not arrows: Claude Code follows $ past an import into no other kind.
-function list($: EngineInterface, dir: string) {
-  return $.fs.list(dir).catch(() => [])
+// One brief asks about the same few folders again and again (the session's own, each file's parents): each answer is asked of the disk once per brief.
+type Memo = Map<string, Promise<unknown>>
+const once = <T,>(memo: Memo, key: string, ask: () => Promise<T>) => {
+  if (!memo.has(key)) memo.set(key, ask())
+
+  return memo.get(key) as Promise<T>
+}
+function list($: EngineInterface, dir: string, memo: Memo) {
+  return once(memo, `list ${dir}`, () => $.fs.list(dir).catch(() => []))
+}
+/** Where `dir` really is, or nothing when that cannot be told. */
+function realOf($: EngineInterface, dir: string, memo: Memo) {
+  return once(memo, `real ${dir}`, () => $.fs.stat(dir, { resolve: true }).then(s => s.realPath, () => undefined))
 }
 
 /** The nearest folder at or above `path` that is a project, never the home folder or anything above it. */
@@ -119,22 +130,22 @@ const isOff = (flat: string) => flat.length < 2 || !flat.startsWith('/') || TOO_
 // Whether `inner` is `outer` or a folder under it. A Mac finds /users/me too.
 const isUnder = (inner: string, outer: string) => outer.length > 1 && (inner.toLowerCase() === outer.toLowerCase() || inner.toLowerCase().startsWith(`${outer.toLowerCase()}/`))
 /** Where the session runs, as it is named and as it really is: what a link may lead back into. */
-type Home = { root: string; real: string }
+type Home = { root: string; real: string; memo: Memo }
 async function projectOf($: EngineInterface, path: string, home: Home) {
   for (let dir = path; ; dir = dir.slice(0, dir.startsWith('/') ? dir.lastIndexOf('/') : Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))) {
     if (isOff(flatten(dir))) return ''
     // A folder that only has a mark's name is no mark, but .git is a folder. A link named .git is no mark: it says nothing about this folder.
-    if ((await list($, dir)).some(e => MARKS.includes(e.name) && (e.name === '.git' ? e.kind !== 'other' : e.kind !== 'dir'))) {
+    if ((await list($, dir, home.memo)).some(e => MARKS.includes(e.name) && (e.name === '.git' ? e.kind !== 'other' : e.kind !== 'dir'))) {
       // A link is judged by where it lands: one that leads to the home folder, to Claude Code's own or to a folder of packages is no project either.
       // Nor is a folder whose place cannot be told. A session started inside one of those places is the person's own choice, and stays.
-      const real = flatten((await $.fs.stat(dir, { resolve: true }).then(s => s.realPath, () => undefined)) ?? '')
+      const real = flatten((await realOf($, dir, home.memo)) ?? '')
       if (isOff(real) || (!NOT_A_PROJECT.test(flatten(dir)) && NOT_A_PROJECT.test(real))) return ''
       // A folder reached through a link is read only when the link is the person's own way in (the session runs in it or under it),
       // or leads back into the session's own place. A link inside a project that leads anywhere else on the computer is not followed: its files are someone else's choice of what to show.
       if (real.toLowerCase() === flatten(dir).toLowerCase() || isUnder(flatten(home.root), flatten(dir)) || isUnder(real, home.real)) return dir
       // Outside the session's folder, a folder that is no link itself, under a parent folder that is one (~/work kept on another disk), is where the person keeps it.
       const above = dir.slice(0, Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')))
-      const realAbove = flatten((await $.fs.stat(above, { resolve: true }).then(s => s.realPath, () => undefined)) ?? '')
+      const realAbove = flatten((await realOf($, above, home.memo)) ?? '')
 
       return !isUnder(flatten(dir), flatten(home.root)) && real.toLowerCase() === `${realAbove}/${base(dir)}`.toLowerCase() ? dir : ''
     }
@@ -179,16 +190,16 @@ function git($: EngineInterface, dir: string, ...args: string[]) {
 }
 
 /** Whether `dir` is a place of its own in the repository its .git names. A .git that is a file, or one set up to share another repository's history, can name any repository on the computer: then git would answer with that one's file names and commits. */
-async function isOwnRepo($: EngineInterface, dir: string) {
+async function isOwnRepo($: EngineInterface, dir: string, memo: Memo) {
   const listed = await git($, dir, 'worktree', 'list', '--porcelain')
   if (!listed) return false
-  const real = await $.fs.stat(dir, { resolve: true }).then(s => s.realPath ?? dir, () => dir)
+  const real = (await realOf($, dir, memo)) ?? dir
 
   return listed.split('\n').some(line => line.startsWith('worktree ') && [dir, real].some(place => flatten(place).toLowerCase() === flatten(line.slice(9)).toLowerCase()))
 }
 
 /** The project's file names, and whether some were left out. Outside git: the folder and two levels below it. */
-async function filesOf($: EngineInterface, dir: string, hasGit: boolean, text: string) {
+async function filesOf($: EngineInterface, dir: string, hasGit: boolean, text: string, memo: Memo) {
   const tracked = hasGit ? await git($, dir, 'ls-files', '--cached', '--others', '--exclude-standard') : undefined
   // What git answers stands, even when it is nothing: walking the folder would list the files it ignores.
   // Git puts a name with a line break, a tab or a quote in it between quotes: those are not listed.
@@ -219,7 +230,7 @@ async function filesOf($: EngineInterface, dir: string, hasGit: boolean, text: s
     const found = (
       await Promise.all(
         folders.map(async at =>
-          (await list($, `${dir}${at && '/'}${at}`))
+          (await list($, `${dir}${at && '/'}${at}`, memo))
             .map(e => ({ name: `${at}${at && '/'}${e.name}`, isDir: e.kind === 'dir', isOut: SKIPPED.test(e.name) }))
             .filter(e => !e.isOut && (e.isDir || !isSecret(e.name)))
             .slice(0, 300),
@@ -233,11 +244,11 @@ async function filesOf($: EngineInterface, dir: string, hasGit: boolean, text: s
   return { names, isCut: false }
 }
 
-async function describe($: EngineInterface, dir: string, why: string, text: string, isMain: boolean) {
-  const here = await list($, dir)
+async function describe($: EngineInterface, dir: string, why: string, text: string, isMain: boolean, memo: Memo) {
+  const here = await list($, dir, memo)
   const share = isMain ? 1 : 0.4
   // Only a folder with its own .git is asked: git would answer for a repository above it. A link named .git is not one: git would answer for wherever it leads.
-  const hasGit = here.some(e => e.name === '.git' && e.kind !== 'other') && (await isOwnRepo($, dir))
+  const hasGit = here.some(e => e.name === '.git' && e.kind !== 'other') && (await isOwnRepo($, dir, memo))
   // A plain file only: a link could lead to any file on the computer. A README is read however its name is spelled.
   const plain = (name: string) => here.find(e => e.kind === 'file' && (e.name === name || (name === 'README.md' && e.name.toLowerCase() === 'readme.md')))?.name
   const [docs, { names: files, isCut }, commits] = await Promise.all([
@@ -252,7 +263,7 @@ async function describe($: EngineInterface, dir: string, why: string, text: stri
         return said && `${real}:\n${cut(said, max * share)}`
       }),
     ),
-    filesOf($, dir, hasGit, text),
+    filesOf($, dir, hasGit, text, memo),
     hasGit ? git($, dir, 'log', '-8', '--no-show-signature', '--no-mailmap', '--format=%s') : undefined,
   ])
   const named = files.filter(f => !/(^|\/)(~\$|\.DS_Store$)/.test(f))
@@ -278,14 +289,13 @@ export async function projectBrief($: EngineInterface, rows: readonly SessionMes
   const root = (await $.session.root().catch(() => '')).replace(/(.)[\\/]$/, '$1')
   if (!root) return { brief: '', names: [] as string[] }
   const home = /^\/(Users|home)\/[^/]+/.exec(root)?.[0] ?? '~'
-  const at: Home = { root, real: flatten(await $.fs.stat(root, { resolve: true }).then(s => s.realPath ?? '', () => '')) }
-  const uses = await workedIn($, rows, home, at)
+  const memo: Memo = new Map()
+  const at: Home = { root, real: flatten((await realOf($, root, memo)) ?? ''), memo }
+  // The chat's projects, the session's own and its top folder do not wait for each other.
+  const [uses, own, top] = await Promise.all([workedIn($, rows, home, at), projectOf($, root, at), list($, root, memo)])
   const worked = [...uses].sort((a, b) => b[1].weight - a[1].weight).map(([dir]) => dir)
   const weight = (dir: string) => uses.get(dir)?.weight ?? 0
-  // The session's folder counts only when it is a project, or inside one.
-  const own = await projectOf($, root, at)
   // A project is named by a path, or by the name of one this chat works in or one under the session's folder.
-  const top = await list($, root)
   const inside = top.filter(e => e.kind === 'dir' && !SKIPPED.test(e.name)).map(e => `${root}/${e.name}`)
   // Two projects can share a name: the session's own, then one under its folder, comes before a copy the chat once looked into.
   const known = new Map<string, string[]>()
@@ -311,7 +321,7 @@ export async function projectBrief($: EngineInterface, rows: readonly SessionMes
   const second = steady.find(dir => dir !== lead && weight(dir) >= weight(lead) / 4)
   const places = (named.length > 0 ? named : [...new Set([lead, own, second ?? ''])].filter(Boolean)).slice(0, 2)
   const why = (dir: string) => (named.includes(dir) ? 'named in the rough prompt' : dir === own ? 'this session runs in it' : 'this chat has been working here')
-  const parts = await Promise.all(places.map((dir, i) => describe($, dir, why(dir), text, i === 0 || named.includes(dir))))
+  const parts = await Promise.all(places.map((dir, i) => describe($, dir, why(dir), text, i === 0 || named.includes(dir), at.memo)))
 
   return { brief: untag(parts.join('\n\n---\n\n')), names: places.map(base) }
 }

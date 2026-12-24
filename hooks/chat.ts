@@ -18,7 +18,7 @@ export const countWords = (text: string) => text.match(WORD)?.length ?? 0
 /** The words that say what `text` is about, in lower case: those of four letters or more, and each pair of neighbouring Chinese or Japanese characters. */
 export const topicsOf = (text: string) => {
   const said = text.toLowerCase()
-  const pairs = (said.match(CJK_RUN) ?? []).flatMap(run => [...run].slice(1).map((c, i) => `${[...run][i]}${c}`))
+  const pairs = (said.match(CJK_RUN) ?? []).flatMap(run => [...run].map((c, i, all) => `${c}${all[i + 1] ?? ''}`).slice(0, -1))
 
   return new Set([...(said.replace(CJK_RUN, ' ').match(/[\p{L}\p{N}_-]{4,}/gu) ?? []), ...pairs])
 }

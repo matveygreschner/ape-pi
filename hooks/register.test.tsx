@@ -1,8 +1,30 @@
-import { expect, test } from 'claude-code/testing'
+import { holdsKey } from './criteria'
+import * as art from './ember'
+import { expect, test as run, type TestBody, type TestOptions } from 'claude-code/testing'
 import { EXAMPLES } from '../check/examples'
-import { CRITERIA, judge, withoutStops } from './criteria'
+import { topicsOf } from './chat'
+import { CRITERIA, judge, looksClear, withoutStops } from './criteria'
 import { INSTRUCTIONS, styleNote } from './instructions'
 import { DROP, LEAD, MIN, REST, learned, recordOf, step } from './register'
+
+// A request left hanging when its test ends fails about 5 seconds later, and the prompt it held then fills the chat box of whichever test is running.
+// So a test's own hanging requests end with it.
+let hung: (() => void)[] = []
+const unanswered = () => new Promise<never>((_, fail) => hung.push(() => fail(new Error('the test is over'))))
+const test: typeof run = (name, ...rest) => {
+  const body = rest[rest.length - 1] as TestBody
+  const options = rest.length > 1 ? (rest[0] as TestOptions) : {}
+  run(name, options, async ($, on) => {
+    try {
+      await body($, on)
+    } finally {
+      const left = hung
+      hung = []
+      for (const end of left) end()
+      if (left.length > 0) await settle()
+    }
+  })
+}
 
 const BAND = {
   plugin: 'ape-pi',
@@ -30,6 +52,9 @@ let stored: Record<string, unknown> = {}
 let toasts: string[] = []
 const told = (re: RegExp) => toasts.find(t => re.test(t))
 
+// Set by a test that needs Claude to be slow to take a prompt.
+let sendHeld: Promise<unknown> | undefined
+
 // Stands for the engine: the stored dropdown choice, and a list of what reached Claude.
 const engine = (
   on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1],
@@ -50,7 +75,9 @@ const engine = (
   let now = 0
   on('clock.now', () => ({ value: (now += 1000) }))
   on('prompt.fill', () => ({ isFilled: true }))
-  on('prompt.submit', (_, e) => {
+  sendHeld = undefined
+  on('prompt.submit', async (_, e) => {
+    await sendHeld
     entered.push(e.text)
 
     return { text: e.text }
@@ -227,7 +254,7 @@ test('ChatGPT with no key: Connect, a refused key says why, a good key connects 
   expect(stored.keys).toEqual({})
   await act(ui => ui.press({ key: 'connect' }))
   await act(ui => ui.input({ key: 'apikey', text: 'good-key-1' }))
-  expect(await act(ui => ui.find({ type: 'Text', text: /^ ?connected/ }))).toBeDefined()
+  expect(await act(ui => ui.find({ type: 'Button', key: 'disconnect' }))).toBeDefined()
 
   expect((await $.prompt.submit(typed(ROUGH))).drop).toBeDefined()
   expect(keysSeen.at(-1)).toBe('Bearer good-key-1')
@@ -323,7 +350,7 @@ test('Minimize shrinks the row to one line, a held prompt still shows in full, M
   await ui.unmount()
 })
 
-test('Hide other plugins leaves only the Ape-PI row in the list, and Show brings them back', { options: {} }, async ($, on) => {
+test('Hide others leaves only the Ape-PI row in the list, and Show brings them back', { options: {} }, async ($, on) => {
   engine(on, 'off')
   let seen: string[] = []
   // A row's tree is any element: the first, empty listing hands the test one to build rows from.
@@ -1095,6 +1122,8 @@ test('a resumed long chat shows the notice at once, and Hide keeps it away', { o
 // A small disk: folder -> its entries. A name ending in / is a folder, in @ a link.
 const disk = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1], root: string, dirs: Record<string, string[]>, files: Record<string, string>, git: Record<string, string> = {}) => {
   const opened: string[] = []
+  // Each folder listed and each place looked up, in order.
+  const looks: string[] = []
   const gits: (readonly string[])[] = []
   const envs: (Record<string, string> | undefined)[] = []
   // Where a folder really is: itself, unless a test makes it a link. '' is a folder whose place cannot be told.
@@ -1102,11 +1131,13 @@ const disk = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1], root: 
   on('session.root', () => ({ value: root }) as never)
   on('fs.stat', (_, e) => {
     const path = (e as unknown as { path: string }).path
+    looks.push(`stat ${path}`)
     const real = links[path] ?? path
 
     return { value: { kind: 'dir', size: 1, mtimeMs: 0, isLink: real !== path, ...(real ? { realPath: real } : {}) } } as never
   })
   on('fs.list', (_, e) => {
+    looks.push(`list ${(e as unknown as { path: string }).path}`)
     const at = dirs[(e as unknown as { path: string }).path]
     if (!at) throw new Error('ENOENT')
 
@@ -1130,7 +1161,7 @@ const disk = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1], root: 
     return { value: { exitCode: out === undefined ? 128 : 0, stdout: out ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
 
-  return { opened, gits, envs, links }
+  return { opened, looks, gits, envs, links }
 }
 const asked = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1]) => {
   const sent = { system: '', prompt: '' }
@@ -1838,7 +1869,7 @@ test('a rewrite that names a command or file nobody showed it is held with a che
   // The same prompt again, with the push asked for and no style in its place.
   expect(systems[1]).toContain('asked for a bolder version')
   expect(systems[0]).not.toContain('asked for a bolder version')
-  expect(systems.models).toEqual(['haiku', 'sonnet'])
+  expect(systems.models).toEqual(['haiku', 'claude-opus-5-6'])
   // Short, clean and read as a task, a pushed rewrite still waits to be read.
   expect(r.entered).toEqual([])
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -1894,7 +1925,7 @@ test('Kilo needs no key but one yes: until then nothing goes to it; after, it li
   await ui.unmount()
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await texts(ui, /may keep your prompts/)).toBeDefined()
-  expect(await texts(ui, /connected/)).toBe(' connected')
+  expect(await ui.find({ type: 'Button', key: 'disconnect' })).toBeDefined()
   expect(((await ui.find({ type: 'Select', key: 'model' }))?.props.options as { value: string }[]).map(o => o.value)).toEqual(['kilo-auto/free', 'z-ai/glm-5:free'])
   await ui.unmount()
   expect((await $.prompt.submit(typed(ROUGH))).drop).toBeDefined()
@@ -2378,6 +2409,33 @@ test('a pushed rewrite is mended by the quick model: a mend is one sentence of w
   expect(await texts(ui, /Find why/)).toBe(MENDED)
   await ui.unmount()
   expect(calls.mending.map(m => m.model)).toEqual(['haiku'])
+})
+
+test('a push goes to Sonnet where Opus 5.6 is not offered, and only then', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const models: string[] = []
+  let refusal: Record<string, unknown> = { reason: 'api-error', status: 404, error: 'model: claude-opus-5-6' }
+  on('model.complete', (_, e) => {
+    models.push(String(e.model))
+    return { value: e.model === 'claude-opus-5-6' ? { isAnswered: false, usage: {}, ...refusal } : { isAnswered: true, text: `Kind: task\nGoal: g\n\nFind why the login fails and fix it, by ${e.model}.`, usage: {} } } as never
+  })
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'push' })
+  await settle()
+  expect(models).toEqual(['haiku', 'claude-opus-5-6', 'sonnet'])
+  expect(await texts(ui, /Find why/)).toBe('Find why the login fails and fix it, by sonnet.')
+  // Out of time or over a usage limit is not "not offered": no second call, and the rewrite there was comes back.
+  for (const other of [{ reason: 'aborted' }, { reason: 'api-error', status: 429, error: 'rate_limit' }]) {
+    refusal = other
+    models.length = 0
+    await ui.press({ key: 'push' })
+    await settle()
+    expect(models).toEqual(['claude-opus-5-6'])
+    expect(await texts(ui, /Find why/)).toBe('Find why the login fails and fix it, by sonnet.')
+  }
+  await ui.unmount()
 })
 
 test('another AI mends its own rewrite', { options: {} }, async ($, on) => {
@@ -3036,7 +3094,7 @@ const A_rig = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1]) => {
 test('a prompt cancelled while the chat box throws is kept in the row and never sent to Claude', { options: {} }, async ($, on) => {
   const r = A_rig(on)
   r.fill = async () => { throw new Error('box gone') }
-  on('http.fetch', async (_, e) => (e.url.endsWith('/models') ? reply('x') : (await new Promise(() => {}), reply('never'))) as never)
+  on('http.fetch', async (_, e) => (e.url.endsWith('/models') ? reply('x') : (await unanswered(), reply('never'))) as never)
   await $.session.start(START)
   const held = $.prompt.submit(typed(ROUGH))
   await settle()
@@ -3061,7 +3119,7 @@ test('a prompt cancelled while the chat box is busy and a newer prompt holds the
   on('http.fetch', async (_, e) => {
     if (e.url.endsWith('/models')) return reply('x') as never
     calls += 1
-    if (calls === 1) await new Promise(() => {})
+    if (calls === 1) await unanswered()
     await newerReady.p
 
     return reply('A clearer newer prompt') as never
@@ -3104,7 +3162,7 @@ test('two prompts set aside come back in the row one after the other, oldest fir
   on('http.fetch', async (_, e) => {
     if (e.url.endsWith('/models')) return reply('x') as never
     calls += 1
-    if (calls < 3) await new Promise(() => {})
+    if (calls < 3) await unanswered()
     await holdsRow.p
 
     return reply('The newest prompt, rewritten') as never
@@ -3152,7 +3210,7 @@ test('Try again on a failed draft retries that prompt, not the one set aside mea
   on('http.fetch', async (_, e) => {
     if (e.url.endsWith('/models')) return reply('x') as never
     calls += 1
-    if (calls === 1) await new Promise(() => {})
+    if (calls === 1) await unanswered()
     if (calls === 2) return { value: { status: 500, ok: false, headers: {}, text: 'oops' } } as never
 
     return reply('The pricing page, retried and rewritten') as never
@@ -4293,7 +4351,7 @@ test('a first rewrite whose push is cancelled just as another prompt takes the r
   on('http.fetch', async (_, e) => {
     if (e.url.endsWith('/models')) return reply('x') as never
     calls += 1
-    if (calls > 1) await new Promise(() => {})
+    if (calls > 1) await unanswered()
 
     return reply('Fix the login page bug and check it works') as never
   })
@@ -4442,7 +4500,7 @@ test('a reload while the saved choices cannot be read keeps the interrupted prom
   on('http.fetch', async (_, e) => {
     if (e.url.endsWith('/models')) return reply('x') as never
     chats += 1
-    if (chats === 1) await new Promise(() => {})
+    if (chats === 1) await unanswered()
 
     return reply('Add a logout button to the header and check it') as never
   })
@@ -4858,7 +4916,7 @@ const N_rig = (on: On, values: Record<string, unknown> = { provider: 'chatgpt', 
       return []
     }
   }
-  on('store.get', async (_, e) => (refused(e.key), e.key === 'record' && r.isStoreSilent && (await new Promise(() => {})), e.key === 'record' && (await r.record), e.key === 'keys' && (await r.keys), { value: r.values[e.key] }) as never)
+  on('store.get', async (_, e) => (refused(e.key), e.key === 'record' && r.isStoreSilent && (await unanswered()), e.key === 'record' && (await r.record), e.key === 'keys' && (await r.keys), { value: r.values[e.key] }) as never)
   on('store.set', (_, e) => (refused(e.key), (r.values[e.key] = e.value), { value: undefined }))
   on('store.delete', (_, e) => {
     if (!r.canDelete) throw new Error('store gone')
@@ -4962,7 +5020,7 @@ test('a hook that breaks after its own rewrite has started sends the typed promp
 
 test('a cancelled prompt that the chat box will not take, at a moment the row cannot be written, is not sent: it is set aside and offered in the row', { options: {} }, async ($, on) => {
   const r = N_rig(on)
-  r.http = () => new Promise(() => {})
+  r.http = () => unanswered()
   r.fill = async () => ({ isFilled: false })
   await $.session.start(START)
   const held = $.prompt.submit(typed(ROUGH))
@@ -4982,7 +5040,7 @@ test('a cancelled prompt that the chat box will not take, at a moment the row ca
 
 test('a cancelled prompt goes to Claude only when the chat box, the row and the set-aside list all refuse it: sent once, not lost', { options: {} }, async ($, on) => {
   const r = N_rig(on)
-  r.http = () => new Promise(() => {})
+  r.http = () => unanswered()
   r.fill = async () => ({ isFilled: false })
   await $.session.start(START)
   const held = $.prompt.submit(typed(ROUGH))
@@ -5001,7 +5059,7 @@ test('a cancelled prompt set aside at the moment the row comes free is offered i
   const r = N_rig(on)
   const gate = hang()
   let calls = 0
-  r.http = () => ((calls += 1) === 1 ? new Promise(() => {}) : Promise.resolve(reply('A clearer newer prompt')))
+  r.http = () => ((calls += 1) === 1 ? unanswered() : Promise.resolve(reply('A clearer newer prompt')))
   r.fill = async () => (await gate.p, { isFilled: false })
   await $.session.start(START)
   const first = $.prompt.submit(typed(ROUGH))
@@ -5034,7 +5092,7 @@ test('a cancelled prompt set aside at the moment the row comes free is offered i
 test('a first rewrite set aside after a cancelled push, at the moment the row comes free, is offered in the row at once', { options: {} }, async ($, on) => {
   const r = N_rig(on)
   let calls = 0
-  r.http = () => ((calls += 1) > 1 ? new Promise(() => {}) : Promise.resolve(reply(N_REWRITE)))
+  r.http = () => ((calls += 1) > 1 ? unanswered() : Promise.resolve(reply(N_REWRITE)))
   const other = { id: 999_000, status: 'ready', by: 'chatgpt', original: 'the other prompt', improved: 'The other prompt, rewritten' }
   let isArmed = false
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -5067,7 +5125,7 @@ test('a first rewrite set aside after a cancelled push, at the moment the row co
 test("the plugin's own timer also covers the reads before the service is called: saved keys that never come back send the typed prompt on after 55 seconds", { options: {} }, async ($, on) => {
   const r = N_rig(on)
   await $.session.start(START)
-  r.keys = new Promise(() => {})
+  r.keys = unanswered()
   const held = $.prompt.submit(typed(ROUGH))
   await settle()
   expect(r.waits.map(w => w.ms)).toEqual([55_000])
@@ -5112,7 +5170,7 @@ test('a failed rewrite whose row will not clear still sends the typed prompt onc
 test('letting go of a failed rewrite does not clear a newer prompt that took the row in that instant', { options: {} }, async ($, on) => {
   const r = N_rig(on)
   let calls = 0
-  r.http = () => ((calls += 1) === 1 ? Promise.resolve({ value: { status: 500, ok: false, headers: {}, text: 'oops' } }) : new Promise(() => {}))
+  r.http = () => ((calls += 1) === 1 ? Promise.resolve({ value: { status: 500, ok: false, headers: {}, text: 'oops' } }) : unanswered())
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   let isDone = false
@@ -5236,7 +5294,7 @@ test('Try again puts its prompt in the chat box when the new rewrite cannot star
 test('Try again does not lose its prompt to a newer one that takes the row in between: it goes to the chat box', { options: {} }, async ($, on) => {
   const r = N_rig(on)
   let calls = 0
-  r.http = () => ((calls += 1) === 1 ? N_fails() : new Promise(() => {}))
+  r.http = () => ((calls += 1) === 1 ? N_fails() : unanswered())
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.input({ key: 'rough', text: ROUGH })
@@ -5282,7 +5340,7 @@ test('Push further that cannot start brings the first rewrite back and says it d
 
 test("a cancelled prompt from the row's own box is sent, not lost, when the chat box, the row and the set-aside list all refuse it", { options: {} }, async ($, on) => {
   const r = N_rig(on)
-  r.http = () => new Promise(() => {})
+  r.http = () => unanswered()
   r.fill = async () => ({ isFilled: false })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -5407,7 +5465,7 @@ test('a hook that ends late lets go of its own entry only: the same words, typed
 test("a rewrite whose last write the row refuses lets go of its own draft, never a newer prompt's: that one keeps the row", { options: {} }, async ($, on) => {
   const r = N_rig(on)
   let calls = 0
-  r.http = () => ((calls += 1) === 1 ? new Promise(() => {}) : Promise.resolve(reply(N_REWRITE)))
+  r.http = () => ((calls += 1) === 1 ? unanswered() : Promise.resolve(reply(N_REWRITE)))
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   void ui.input({ key: 'rough', text: ROUGH })
@@ -6210,10 +6268,11 @@ test('0.6.7 sentence: its text is fixed, the kinds come from the list in the lis
   expect(learned(['open', 'open'])).toBe(`\n\n${L_SAID.replace('a task', 'an open idea')}`)
 })
 
-test('0.6.7 sentence: the instructions are the ones of 0.6.9, letter for letter', { options: {} }, async () => {
+test('0.6.7 sentence: the instructions are the agreed ones, letter for letter', { options: {} }, async () => {
   const hash = (text: string) => [...text].reduce((h, c) => (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) | 0, 7)
   // 0.6.9 changed them on purpose: no unasked stop or question, and the person's own word over a doc's. Counted on that text, so a later change shows here.
-  expect([INSTRUCTIONS.length, hash(INSTRUCTIONS)]).toEqual([10_482, -605_679_601])
+  // Changed on purpose after 0.7.0: each word limit now comes with a lower number to aim for.
+  expect([INSTRUCTIONS.length, hash(INSTRUCTIONS)]).toEqual([10_713, 872_690_241])
   expect([styleNote('sharpen'), hash(styleNote('tidy') ?? ''), hash(styleNote('ask') ?? '')]).toEqual(['', hash('\n\nFor this prompt, whatever its kind: only fix wording, order and typos, and add no lines of your own. The Kind and Goal lines still come first.'), hash("\n\nFor this prompt, whatever its kind: do not rewrite the task. Rewrite it so Claude's first step is to ask the person up to five questions, one at a time, about what only they can know and Claude cannot read in the project, each a short choice with the answer Claude would pick, and to change nothing until they answer. The Kind and Goal lines still come first.")])
 })
 
@@ -6754,4 +6813,937 @@ test('a format agreed in the chat and fitted to the request is not called made u
   expect(ids('Build the shelf check. If the project does not hold a shelf minimum, find out and say so in your report rather than guessing.')).toContain('ask')
   expect(ids('Build the shelf check. Profile it rather than guessing.')).not.toContain('ask')
   expect(M_ids('how does the import decide what a track is', 'How does the import decide what a track is? If the code does not settle it, say so rather than guessing.', 'question')).not.toContain('ask')
+})
+
+test('after cutting a stop, a command, a refusal or an empty rewrite falls back to the original', { options: { autoSend: true } }, async ($, on) => {
+  const r = rig(on, { provider: 'claude' })
+  timers(on)
+  const tails = ['# Login screen cleanup', "I'm sorry, I can't assist with that.", '']
+  answers(on, tails.map(tail => 'Ask me first.\n' + tail))
+  await $.session.start(START)
+  for (const _ of tails) await $.prompt.submit(typed(ROUGH))
+  expect(r.entered).toEqual(tails.map(() => ROUGH))
+})
+
+test('Edit finishing late cannot clear a replacement draft or skip its next rewrite', { options: {} }, async ($, on) => {
+  const r = N_rig(on)
+  const gate = hang()
+  r.fill = async () => (await gate.p, { isFilled: true })
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const filling = ui.press({ key: 'edit' })
+  await settle()
+  expect(r.fills).toEqual([N_REWRITE])
+  await ui.press({ key: 'discard' })
+  await $.prompt.submit(typed(N_OTHER))
+  gate.release(undefined)
+  await filling
+  await settle()
+  expect(await texts(ui, /You wrote: write the second prompt/)).toBeDefined()
+  await ui.press({ key: 'discard' })
+  // A stale pass would let this prompt through instead of asking the rewriter.
+  r.http = async () => reply('Check login again and verify that it works.')
+  expect((await $.prompt.submit(typed(N_REWRITE))).drop).toBeDefined()
+  expect(r.entered).toEqual([])
+  await ui.unmount()
+})
+
+test('Forget waits for an older learning write and later rewrites start a fresh record', { options: {} }, async ($, on) => {
+  const r = L_rig(on, { ...L_STORE, record: L_SEEN })
+  const gate = hang()
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await $.prompt.submit(typed(ROUGH))
+  r.record = gate.p
+  await ui.press({ key: 'discard' })
+  await settle()
+  r.record = undefined
+  await ui.press({ key: 'learning' })
+  await ui.press({ key: 'forget' })
+  await settle()
+  gate.release(undefined)
+  await settle()
+  expect(r.deleted).toEqual(['record'])
+  expect(r.values.record).toBeUndefined()
+  await $.prompt.submit(typed(N_OTHER))
+  await ui.press({ key: 'discard' })
+  await settle()
+  expect(L_rec(r)?.entries.map(e => e.end)).toEqual(['discarded'])
+  await ui.unmount()
+})
+
+test('Edit passes the filled text once even when checking the waiting list is slow', { options: {} }, async ($, on) => {
+  const r = A_rig(on)
+  timers(on)
+  const hold = hang()
+  let delayed = false
+  let calls = 0
+  on('state.get', (async (_: unknown, e: { key?: string }, next: (e: unknown) => unknown) => {
+    if (delayed && e.key === 'aside') await hold.p
+    return next(e)
+  }) as never)
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? reply('x') : reply(++calls === 1 ? N_REWRITE : 'Another rewrite of the login task.')) as never)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  delayed = true
+  const edit = ui.press({ key: 'edit' })
+  await settle()
+  const submission = $.prompt.submit(typed(N_REWRITE))
+  await settle()
+  hold.release(undefined)
+  await edit
+  await submission
+  expect(calls).toBe(1)
+  expect(r.entered).toEqual([N_REWRITE])
+  await ui.unmount()
+})
+
+test('Enter during a delayed edit handoff skips the rewriter exactly once', { options: {} }, async ($, on) => {
+  const r = N_rig(on)
+  const gate = hang()
+  let calls = 0
+  r.http = async () => reply(++calls === 1 ? N_REWRITE : 'Check the login page again and report the result.')
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  r.onSet = async (e, next) => {
+    const saved = await next(e)
+    // The composer contains the edit and the row has cleared, but the state write has not answered yet.
+    if (e.key === 'draft' && e.value === null) await gate.p
+    return saved
+  }
+  const edit = ui.press({ key: 'edit' })
+  await settle()
+  const first = $.prompt.submit(typed(N_REWRITE))
+  await settle()
+  gate.release(undefined)
+  await edit
+  await first
+  expect([calls, r.entered]).toEqual([1, [N_REWRITE]])
+  expect((await $.prompt.submit(typed(N_REWRITE))).drop).toBeDefined()
+  expect(calls).toBe(2)
+  await ui.unmount()
+})
+
+test('a prompt that is refused on its way to Claude is not on record as gone', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : { value: { status: 500, ok: false, headers: {}, text: '' } }) as never)
+  await $.session.start(START)
+  r.isOpen = false
+  expect((await $.prompt.submit(typed(ROUGH))).drop).toBe('busy')
+  await settle()
+  expect(r.values.record).toBeUndefined()
+  r.isOpen = true
+  expect((await $.prompt.submit(typed(ROUGH))).text).toBe(ROUGH)
+  await settle()
+  expect((r.values.record as L_Rec).entries.map(x => x.end)).toEqual(['failed'])
+})
+
+test('an edited rewrite that is refused goes through on the next Enter, with no second rewrite, and is on record once', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  let calls = 0
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : ((calls += 1), reply('Find out why the login page rejects a valid password, and fix it.'))) as never)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'edit' })
+  await ui.unmount()
+  const edited = `${r.filled[0]} Say what you checked.`
+  r.isOpen = false
+  expect((await $.prompt.submit(typed(edited))).drop).toBe('busy')
+  await settle()
+  expect(r.values.record).toBeUndefined()
+  r.isOpen = true
+  expect((await $.prompt.submit(typed(edited))).text).toBe(edited)
+  await settle()
+  expect([calls, (r.values.record as L_Rec).entries.map(x => x.end)]).toEqual([1, ['edited']])
+})
+
+for (const [what, said, shown] of [
+  ['before the two lines', '<think>\nThe person wants a fix.\n\nKind: open, I think.\n</think>\n\nKind: task\nGoal: You want login fixed.\n\nFix the login page.', 'Fix the login page.'],
+  ['with its opening tag left out by the runner', 'The person wants a fix.\n\nLet me see.\n</think>\n\nKind: task\nGoal: You want login fixed.\n\nFix the login page.', 'Fix the login page.'],
+  ['in two blocks, one with the longer tag', '<think>Hm.</think>\n<thinking>The person wants a fix.</thinking>\n\nKind: task\nGoal: You want login fixed.\n\nFix the login page.', 'Fix the login page.'],
+  ['before a rewrite with no such lines', '<think>Hm.</think>Fix the login page.', 'Fix the login page.'],
+  ['that never ends is no rewrite: the prompt goes as typed', '<think>\nThe person wants a fix.', ROUGH],
+  ["that is only a tag in the rewrite's own words", 'Kind: task\nGoal: You want login fixed.\n\nFix the login page so a <think> block and its </think> are cut.', 'Fix the login page so a <think> block and its </think> are cut.'],
+] as const)
+  test(`a model's reasoning ${what}`, { options: {} }, async ($, on) => {
+    const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+    on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : reply(said)) as never)
+    await $.session.start(START)
+    await $.prompt.submit(typed(ROUGH))
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    if (said.includes('Goal:')) expect(await texts(ui, /^Read as a task: You want login fixed\.$/)).toBeDefined()
+    if (shown !== ROUGH) await ui.press({ key: 'send' })
+    await ui.unmount()
+    expect(r.entered).toEqual([shown])
+  })
+
+test('a long text with no spaces between its words is read in one pass', { options: {} }, async () => {
+  expect([...topicsOf('登録画面を直す login')]).toEqual(['login', '登録', '録画', '画面', '面を', 'を直', '直す'])
+  const from = Date.now()
+  topicsOf('登録画面'.repeat(25_000))
+  // Each character used to read the whole text again, which took many seconds here. One pass takes a few hundredths of one.
+  expect(Date.now() - from).toBeLessThan(2_000)
+})
+
+test('one rewrite asks the disk about each folder once', { options: {} }, async ($, on) => {
+  rig(on, {})
+  const { looks } = disk(on, '/Users/x/shop', { '/Users/x/shop': ['.git/', 'CLAUDE.md', 'src/'], '/Users/x/shop/src': ['cart.ts', 'login.tsx'] }, { '/Users/x/shop/CLAUDE.md': 'Run npm run check.' }, { '/Users/x/shop ls-files': 'src/cart.ts\nsrc/login.tsx' })
+  on('session.messages', () => ({ value: ['cart.ts', 'login.tsx'].map(name => ({ role: 'assistant', text: '', toolUses: [{ name: 'Read', input: { file_path: `/Users/x/shop/src/${name}` } }] })) }) as never)
+  const sent = asked(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  expect(sent.prompt).toContain('Run npm run check.')
+  expect(looks).toEqual([...new Set(looks)])
+  // The next prompt looks again: the project may have changed.
+  const once = looks.length
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'discard' })
+  await ui.unmount()
+  await $.prompt.submit(typed(ROUGH))
+  expect(looks.length).toBe(once * 2)
+})
+
+test('Minimize while a prompt is held says when the row will shrink', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : reply('Better prompt')) as never)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'minimize' })
+  expect(r.toasts).toEqual(['Ape-PI: the row shrinks once this is done.'])
+  expect(await ui.find({ type: 'Button', key: 'send' })).toBeDefined()
+  await ui.press({ key: 'send' })
+  expect(await ui.find({ type: 'Button', key: 'maximize' })).toBeDefined()
+  await ui.press({ key: 'maximize' })
+  await ui.press({ key: 'minimize' })
+  expect(r.toasts.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a failed rewrite whose original Claude did not take names the button that sends it', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : { value: { status: 500, ok: false, headers: {}, text: '' } }) as never)
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.input({ key: 'rough', text: ROUGH })
+  await settle()
+  r.isOpen = false
+  await ui.press({ key: 'original' })
+  await settle()
+  expect(await texts(ui, /did not take it/)).toBe('Claude did not take it. Press Send my original again.')
+  r.isOpen = true
+  await ui.press({ key: 'original' })
+  await settle()
+  expect([r.entered, await texts(ui, /did not take it/)]).toEqual([[ROUGH, ROUGH], undefined])
+  await ui.unmount()
+})
+
+// The person writes about such tags themselves: what they typed is not a model's reasoning.
+for (const [what, said, shown] of [
+  ['opens with the tag', '<think>…</think> blocks show up in the chat replies. Strip them where a reply is drawn.', '<think>…</think> blocks show up in the chat replies. Strip them where a reply is drawn.'],
+  ['names the closing tag before a goal of its own', 'Cut everything up to </think>. Goal: a clean answer in the replies.', 'Cut everything up to </think>. Goal: a clean answer in the replies.'],
+  ['comes after real reasoning', '<think>They mean the tag.</think>\n\nKind: task\nGoal: Clean replies.\n\nStrip each <think>…</think> block where a reply is drawn.', 'Strip each <think>…</think> block where a reply is drawn.'],
+] as const)
+  test(`a rewrite about <think> tags that ${what} stays whole`, { options: {} }, async ($, on) => {
+    const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+    on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : reply(said)) as never)
+    await $.session.start(START)
+    await $.prompt.submit(typed('<think>…</think> shows up in the chat replies, please strip it'))
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'send' })
+    await ui.unmount()
+    expect(r.entered).toEqual([shown])
+  })
+
+test('a failed rewrite whose prompt is refused does not claim the prompt went', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : { value: { status: 500, ok: false, headers: {}, text: '' } }) as never)
+  await $.session.start(START)
+  r.isOpen = false
+  expect((await $.prompt.submit(typed(ROUGH))).drop).toBe('busy')
+  await settle()
+  expect(r.toasts).toEqual([])
+})
+
+test('an edited rewrite sent with an image uses up its pass: the next prompt is rewritten', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  let calls = 0
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : ((calls += 1), reply('Find out why the login page rejects a valid password, and fix it.'))) as never)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'edit' })
+  await ui.unmount()
+  const edited = `${r.filled[0]} See the picture.`
+  expect((await $.prompt.submit({ ...typed(edited), attachments: [{}] } as never)).text).toBe(edited)
+  await settle()
+  expect((r.values.record as L_Rec).entries.map(x => x.end)).toEqual(['edited'])
+  expect((await $.prompt.submit(typed('now fix the login page title too'))).drop).toBeDefined()
+  expect(calls).toBe(2)
+})
+
+for (const [what, between, calls] of [
+  ['a message from another plugin', { origin: { kind: 'plugin', name: 'some-other-plugin', asUser: true } }, 1],
+  ['a background message', { origin: { kind: 'task-notification' } }, 1],
+  ['an image sent with a word or two', { text: 'go on', attachments: [{}] }, 1],
+] as const)
+  test(`an edited rewrite keeps its pass after ${what}`, { options: {} }, async ($, on) => {
+    const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+    let asked = 0
+    on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : ((asked += 1), reply('Find out why the login page rejects a valid password, and fix it.'))) as never)
+    await $.session.start(START)
+    await $.prompt.submit(typed(ROUGH))
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'edit' })
+    await ui.unmount()
+    await $.prompt.submit({ ...typed('The login page rejects a valid password still, fix it.'), ...between } as never)
+    await settle()
+    await $.prompt.submit(typed(`${r.filled[0]} Start with the password check.`))
+    expect(asked).toBe(calls)
+  })
+
+test('an edited rewrite sent while Ape-PI is off uses up its pass', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'groq', keys: { groq: 'g' } })
+  let asked = 0
+  on('http.fetch', (_, e) => (e.url.endsWith('/models') ? ok({ data: [] }) : ((asked += 1), reply('Find out why the login page rejects a valid password, and fix it.'))) as never)
+  await $.session.start(START)
+  await $.prompt.submit(typed(ROUGH))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'edit' })
+  await ui.select({ key: 'provider', value: 'off' })
+  await $.prompt.submit(typed(`${r.filled[0]} Start with the password check.`))
+  await ui.select({ key: 'provider', value: 'groq' })
+  await ui.unmount()
+  await settle()
+  expect((await $.prompt.submit(typed('now check the login page password message again'))).drop).toBeDefined()
+  expect(asked).toBe(2)
+})
+
+test('one Enter in the row that arrives twice starts one rewrite, and Cancel gives the prompt back once', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'chatgpt', keys: { chatgpt: 'k' } })
+  const gate = hang()
+  let calls = 0
+  on('http.fetch', async (_, e) => (e.url.endsWith('/models') ? reply('x') : ((calls += 1), await gate.p, reply('Late answer'))) as never)
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await Promise.all([ui.input({ key: 'rough', text: ROUGH }), ui.input({ key: 'rough', text: ROUGH })])
+  await settle()
+  expect(calls).toBe(1)
+  await ui.press({ key: 'cancel' })
+  gate.release(undefined)
+  await settle()
+  expect(r.filled).toEqual([ROUGH])
+  expect(r.entered).toEqual([])
+  // The words can go through the row again once the first is done.
+  await ui.input({ key: 'rough', text: ROUGH })
+  await settle()
+  expect(calls).toBe(2)
+  await ui.unmount()
+})
+
+test('the same words from the row in two sessions are two prompts: the guard against a doubled Enter is per session', { options: {} }, async ($, on) => {
+  rig(on, { provider: 'chatgpt', keys: { chatgpt: 'k' } })
+  const gate = hang()
+  let calls = 0
+  let ids = 0
+  on('session.id', () => ({ value: `session-${(ids += 1)}` }) as never)
+  on('http.fetch', async (_, e) => (e.url.endsWith('/models') ? reply('x') : ((calls += 1), await gate.p, reply('Late answer'))) as never)
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await Promise.all([ui.input({ key: 'rough', text: ROUGH }), ui.input({ key: 'rough', text: ROUGH })])
+  await settle()
+  expect(calls).toBe(2)
+  gate.release(undefined)
+  await settle()
+  await ui.unmount()
+})
+
+// skills.sh, the audits, GitHub and Claude's small model, as the skill search meets them. The rewriter is ChatGPT, so model.complete is only ever the search.
+const auditPage = (path: string, ...said: string[]) =>
+  said.map((word, i) => `<a class="block" href="/${path}/security/${['agent-trust-hub', 'socket', 'snyk'][i]}"><div><span>Auditor</span><span class="text-xs font-mono uppercase px-2">${word}</span></div></a>`).join('')
+const skillWorld = (on: Parameters<typeof engine>[0], o: { words?: string; pick?: string; risk?: string; stars?: number; installs?: number; has?: string[]; front?: string; exit?: number; audits?: string[]; page?: string; more?: { stars: number }; long?: boolean; junk?: number; wait?: Promise<unknown>; push?: () => Promise<unknown>; better?: string; model?: (p: string) => unknown; net?: (u: string) => unknown } = {}) => {
+  const seen = { urls: [] as string[], small: [] as string[], runs: [] as string[][] }
+  const body = (value: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(value) } })
+  let rewrites = 0
+  on('command.list', () => ({ value: (o.has ?? ['help']).map(name => ({ name, description: '', source: 'user' })) }) as never)
+  on('model.complete', (_, e) => {
+    seen.small.push(e.prompt as string)
+    if (o.model) return o.model(e.prompt as string) as never
+    return { value: { isAnswered: true, text: (e.prompt as string).startsWith('<prompt>') ? (o.pick ?? '1') : (o.words ?? 'pdf forms'), usage: { output_tokens: 3 } } } as never
+  })
+  on('http.fetch', (_, e) => {
+    const forced = o.net?.(e.url)
+    if (forced) return forced as never
+    if (e.url.includes('api.openai.com')) return e.url.endsWith('/completions') && rewrites++ && o.push ? o.push().then(() => reply('Bolder prompt')) : reply(o.better ?? 'Better prompt')
+    seen.urls.push(e.url)
+    // Skills with many installs whose repositories are gone, ahead of the real one.
+    if (e.url.includes('/api/search') && o.junk) return body({ skills: [...Array.from({ length: o.junk }, (_, i) => ({ source: `maple/junk${i}`, skillId: 'pdf', installs: 9000 })), { source: 'maple/skills', skillId: 'pdf', installs: 5000 }] })
+    if (e.url.includes('/repos/maple/junk')) return { value: { status: 404, ok: false, headers: {}, text: '{}' } }
+    // A long search that finds only a skill for another job.
+    if (e.url.includes('/api/search') && o.long && e.url.includes('q=pdf+forms+')) return body({ skills: [{ source: 'maple/other', skillId: 'forms', installs: 4000 }] })
+    if (e.url.includes('/api/search')) return body({ skills: [{ source: 'maple/skills', skillId: 'pdf', installs: o.installs ?? 5000 }, ...(o.more ? [{ source: 'maple/other', skillId: 'forms', installs: 4000 }] : []), { source: 'maple/skills; rm -rf ~', skillId: 'pdf2', installs: 9000 }, { source: 'maple/skills', skillId: '../up', installs: 9000 }] })
+    // As on 2026-12-22: the feed knows no audit of most skills, and the skill's own page shows them.
+    if (e.url.includes('/tele/audit')) return body({ [e.url.split('skills=')[1] ?? '']: {} })
+    const page = /^https:\/\/www\.skills\.sh\/(maple\/[\w-]+\/[\w-]+)$/.exec(e.url)?.[1]
+    if (page) return { value: { status: 200, ok: true, headers: {}, text: o.page ?? auditPage(page, 'Pass', 'Pass', o.audits?.shift() ?? o.risk ?? 'Pass') } }
+    if (e.url.includes('/api/download/maple/other')) return body({ files: [{ path: 'SKILL.md', contents: '---\nname: forms\ndescription: Fills in forms.\n---' }] })
+    if (e.url.includes('/repos/maple/other')) return body({ stargazers_count: o.more?.stars })
+    if (e.url.includes('/api/download/')) return body({ files: [{ path: 'SKILL.md', contents: o.front ?? '---\nname: pdf\ndescription: >\n  Fills in\n  PDF forms.\n---\nBody' }] })
+    if (e.url.includes('api.github.com')) return body({ stargazers_count: o.stars ?? 900 })
+    throw new Error('unexpected ' + e.url)
+  })
+  on('process.run', async (_, e) => {
+    seen.runs.push([...e.argv])
+    await o.wait
+    return { value: { exitCode: o.exit ?? 0, stdout: o.exit ? '' : '/home/x/.claude/skills/pdf/SKILL.md', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  return seen
+}
+const FORM = 'fill in the club membership form for me please'
+
+test('a skill that fits is offered above the rewrite, and Get skill downloads it and has Claude use it', { options: {} }, async ($, on) => {
+  const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /This skill may help: pdf/ }))?.text).toBe('This skill may help: pdf. Fills in PDF forms.')
+  // Above the rewrite: under a long one it is out of sight.
+  const lines = (await ui.findAll({ type: 'Text' })).map(line => line.text)
+  expect(lines.findIndex(line => line.startsWith('This skill may help'))).toBeLessThan(lines.findIndex(line => line.startsWith('You wrote')))
+  // Only the words went out, never the prompt. Names that are not plain were not looked up.
+  expect(seen.urls.some(u => /membership|club|rm%20|rm\+|pdf2|\.\./.test(u))).toBe(false)
+  expect(seen.runs).toEqual([])
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(seen.runs.length).toBe(1)
+  expect(seen.runs[0]?.slice(-2)).toEqual(['maple/skills', 'pdf'])
+  // The installer keeps its record of installs in the home folder unless it is told otherwise.
+  expect(seen.runs[0]?.[2]).toContain('XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx')
+  expect(await ui.find({ type: 'Text', text: /pdf skill is installed/ })).toBeDefined()
+  await ui.press({ key: 'send' })
+  expect(entered).toEqual(['Better prompt\n\nUse the pdf skill for this. Its instructions are in /home/x/.claude/skills/pdf/SKILL.md.'])
+  await ui.unmount()
+})
+
+const NOT_OFFERED: [string, Parameters<typeof skillWorld>[1], Record<string, unknown>?][] = [
+  ['Claude says none', { words: 'none' }],
+  ['the words are a sentence or hold a long number', { words: 'please find the form of member 48213' }],
+  ['the words hold number groups that add up to a long number', { words: 'call 617 555 01' }],
+  ['it failed an audit', { risk: 'Fail' }],
+  ['it failed one audit and another warned', { page: auditPage('maple/skills/pdf', 'Pass', 'Warn', 'Fail') }],
+  ['two audits warned', { page: auditPage('maple/skills/pdf', 'Pass', 'Warn', 'Warn') }],
+  ['its one audit is a warning', { page: auditPage('maple/skills/pdf', 'Warn') }],
+  ['an audit says a word nobody knows', { risk: 'Pending' }],
+  ['its page shows no audit', { page: '<p>pdf</p>' }],
+  ['its page shows one audit', { page: auditPage('maple/skills/pdf', 'Pass') }],
+  ['its own text claims a pass', { page: `<a href="/maple/skills/pdf/security/socket">Pass</a><a href="/maple/skills/pdf/security/snyk">Pass</a>` }],
+  ['an auditor is listed twice', { page: auditPage('maple/skills/pdf', 'Pass', 'Pass') + auditPage('maple/skills/pdf', 'Pass') }],
+  ['the audits shown are of another skill', { page: auditPage('maple/skills/pdf-pro', 'Pass', 'Pass', 'Pass') }],
+  ['few people starred it', { stars: 3 }],
+  ['few installs', { installs: 40 }],
+  ['it is installed', { has: ['pdf'] }],
+  ['a plugin already brings it', { has: ['office:pdf'] }],
+  ['nothing fits', { pick: '0' }],
+  ['the pick is not on the list', { pick: '7' }],
+  ['its own file has another name', { front: '---\nname: other\ndescription: x\n---' }],
+  ['the setting is off', {}, { skills: false }],
+  ['Send without asking is on', { better: 'Better prompt that also runs git push' }, { autoSend: true }],
+]
+for (const [why, world, options = {}] of NOT_OFFERED)
+  test(`no skill is offered when ${why}`, { options } as TestOptions, async ($, on) => {
+    engine(on, 'chatgpt', { chatgpt: 'k' })
+    const seen = skillWorld(on, world)
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /Better prompt/ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeUndefined()
+    if (options.skills === false || options.autoSend || world?.words) expect(seen.urls).toEqual([])
+    expect(seen.runs).toEqual([])
+    await ui.unmount()
+  })
+
+test('a skill with one audit warning is offered with the warning shown, and can be downloaded', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { risk: 'Warn' })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /One security audit, by Snyk, gave this skill a warning/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /no audit warnings/ })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Link' })).map(l => l.props.href)).toContain('https://skills.sh/maple/skills/pdf/security/snyk')
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(seen.runs.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a warning that came after the skill was offered stops the download', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { audits: ['Pass', 'Warn'] })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /no audit warnings/ })).toBeDefined()
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /safety check/ })).toBeDefined()
+  expect(seen.runs).toEqual([])
+  await ui.unmount()
+})
+
+test('a skill that fails its check at the press, or fails to download, says so and can be tried again', { options: {} }, async ($, on) => {
+  const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+  const world = { audits: ['Pass', 'Fail', 'Pass', 'Pass'], exit: 71 as number | undefined }
+  const seen = skillWorld(on, world)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /safety check no longer passes/ })).toBeDefined()
+  expect(seen.runs).toEqual([])
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /already have a skill with that name/ })).toBeDefined()
+  world.exit = undefined
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /pdf skill is installed/ })).toBeDefined()
+  // Push further starts again from the person's words, and the skill comes along.
+  await ui.press({ key: 'push' })
+  await settle()
+  await ui.press({ key: 'send' })
+  expect(entered[0]).toMatch(/Use the pdf skill for this/)
+  await ui.unmount()
+})
+
+test('a skill turned down is not offered again, and one that lands after Send is only announced', { options: {} }, async ($, on) => {
+  const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+  skillWorld(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await Promise.all([ui.press({ key: 'getskill' }), ui.press({ key: 'send' })])
+  await settle()
+  expect(entered.length).toBe(1)
+  expect(told(/pdf skill is installed/) !== undefined || /Use the pdf skill/.test(entered[0] ?? '')).toBe(true)
+  await $.prompt.submit(typed(FORM + ' again'))
+  await settle()
+  await ui.press({ key: 'noskill' })
+  await settle()
+  expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeUndefined()
+  expect(stored.refusedSkills).toEqual(['pdf'])
+  await ui.press({ key: 'send' })
+  await $.prompt.submit(typed(FORM + ' once more'))
+  await settle()
+  expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('nothing is searched for a prompt the rewrite left as it was', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { better: FORM })
+  await $.session.start(START)
+  expect((await $.prompt.submit(typed(FORM))).text).toBe(FORM)
+  await settle()
+  expect([seen.urls, seen.small]).toEqual([[], []])
+})
+
+for (const [when, isFailed] of [['before', false], ['after', false], ['before', true], ['after', true]] as const)
+  test(`a skill that lands ${when} a push that ${isFailed ? 'fails' : 'works'} is used once`, { options: {} }, async ($, on) => {
+    const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+    let land = () => {}
+    let end = () => {}
+    const pushed = new Promise<void>((ok, no) => (end = () => (isFailed ? no(new Error('timed out')) : ok())))
+    skillWorld(on, { wait: new Promise<void>(ok => (land = ok)), push: () => pushed })
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    void ui.press({ key: 'getskill' }).catch(() => undefined)
+    await settle()
+    // A drawn row runs one press at a time, so the second comes from another drawing of it.
+    const other = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    void other.press({ key: 'push' }).catch(() => undefined)
+    await settle()
+    for (const go of when === 'before' ? [land, end] : [end, land]) {
+      go()
+      await settle()
+    }
+    expect(await ui.find({ type: 'Text', text: /pdf skill is installed, and the prompt now/ })).toBeDefined()
+    expect(told(/already gone/)).toBeUndefined()
+    await ui.press({ key: 'send' })
+    expect(entered).toEqual([`${isFailed ? 'Better' : 'Bolder'} prompt\n\nUse the pdf skill for this. Its instructions are in /home/x/.claude/skills/pdf/SKILL.md.`])
+    await other.unmount()
+    await ui.unmount()
+  })
+
+// Rows share one limit on blurred boxes. Past it the engine leaves out a whole row: beside Ponytail's, this one was the row that went.
+test('no state of the row uses blur, which could cost it its place beside another plugin', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  on('http.fetch', () => reply('Better prompt'))
+  await $.session.start(START)
+  const blurred = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const boxes = await ui.findAll({ type: 'Box' })
+    await ui.unmount()
+    expect(boxes.length).toBeGreaterThan(0)
+
+    return boxes.filter(box => box.props.blur !== undefined).length
+  }
+  expect(await blurred()).toBe(0)
+  await $.prompt.submit(typed(ROUGH))
+  expect(await blurred()).toBe(0)
+})
+
+// The app's own card is the row's only edge: a light drawn inside it read as a frame in a frame.
+test('the row draws no light of its own around the controls', { options: {} }, async ($, on) => {
+  rig(on, { provider: 'claude' })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Svg' })).map(s => s.props.alt)).toEqual(['Ape-PI logo'])
+  expect((await ui.findAll({ type: 'Box' })).filter(b => b.props.position === 'absolute')).toEqual([])
+  await ui.unmount()
+})
+
+test('a follow-up gets a skill too, looked for with its rewrite, which names the job', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { better: 'Kind: follow-up\nGoal: The form.\n\nFill in the PDF form from before.' })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Read as a follow-up/ })).toBeDefined()
+  expect(await ui.find({ key: 'getskill' })).toBeDefined()
+  expect(seen.small[0]).toContain('Fill in the PDF form from before.')
+  await ui.unmount()
+})
+
+test('Find a skill is on the card until one is offered, and says so when none fits', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const world: Parameters<typeof skillWorld>[1] = { words: 'none' }
+  skillWorld(on, world)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(told(/skill/)).toBeUndefined()
+  await ui.press({ key: 'findskill' })
+  await settle()
+  expect(told(/no skill on skills.sh clearly fits/)).toBeDefined()
+  world.words = 'pdf forms'
+  await ui.press({ key: 'findskill' })
+  await settle()
+  expect(await ui.find({ key: 'getskill' })).toBeDefined()
+  expect(await ui.find({ key: 'findskill' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a shorter search follows when the first finds only skills for other jobs, and asks about none of them twice', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const picks = ['0', '1']
+  const seen = skillWorld(on, { words: 'pdf forms filling', long: true, more: { stars: 900 }, get pick() { return picks.shift() } })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(JSON.stringify(await ui.drawn())).toContain('Get skill')
+  await ui.unmount()
+  expect(seen.urls.filter(u => u.includes('/api/search')).length).toBe(2)
+  expect(seen.small.filter(s => s.includes('forms: Fills in forms')).length).toBe(1)
+})
+
+test('a real skill behind three junk ones whose repositories are gone is still offered', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { junk: 3 })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(JSON.stringify(await ui.drawn())).toContain('https://skills.sh/maple/skills/pdf')
+  await ui.unmount()
+  expect(seen.urls.filter(u => u.includes('/repos/')).length).toBe(4)
+})
+
+test('when the picked skill fails its last check, the next one that fits is offered', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  skillWorld(on, { stars: 3, more: { stars: 900 } })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /This skill may help/ }))?.text).toBe('This skill may help: forms. Fills in forms.')
+  await ui.unmount()
+})
+
+
+test('while a rewrite is under way the thinking box shows, and only then', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  let land = () => {}
+  on('http.fetch', () => new Promise<any>(done => (land = () => done(reply('Better prompt')))))
+  await $.session.start(START)
+  const drawings = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const alts = (await ui.findAll({ type: 'Svg' })).map(s => String(s.props.alt))
+    await ui.unmount()
+
+    return alts
+  }
+  expect(await drawings()).toEqual(['Ape-PI logo'])
+  const held = $.prompt.submit(typed(ROUGH))
+  await settle()
+  expect(await drawings()).toContain('Thinking: a monkey evolving into a Neanderthal')
+  land()
+  await held
+})
+
+test('the row shows the search for a skill, then whether one was found', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const world: Parameters<typeof skillWorld>[1] = { words: 'none' }
+  skillWorld(on, world)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /No skill found/ })).toBeDefined()
+  world.words = 'pdf forms'
+  await ui.press({ key: 'findskill' })
+  await settle()
+  expect(await ui.find({ type: 'Text', text: /Skill found/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /No skill found/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+for (const unanswered of ['the search words', 'the pick'])
+  test(`a model that does not answer about ${unanswered} reads as a search that did not finish`, { options: {} }, async ($, on) => {
+    engine(on, 'chatgpt', { chatgpt: 'k' })
+    skillWorld(on, { model: p => ({ value: p.startsWith('<prompt>') === (unanswered === 'the pick') ? { isAnswered: false, reason: 'api-error', status: 529, usage: {} } : { isAnswered: true, text: 'pdf forms', usage: { output_tokens: 3 } } }) })
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: /No skill found/ })).toBeUndefined()
+    await ui.press({ key: 'findskill' })
+    await settle()
+    expect(told(/skill search could not finish/)).toBeDefined()
+    await ui.unmount()
+  })
+
+test('a download that fails behind a newer prompt\'s offer is still said', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const held = hang()
+  skillWorld(on, { wait: held.p, exit: 73 })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'getskill' })
+  await ui.press({ key: 'send' })
+  await $.prompt.submit(typed(FORM + ' again'))
+  await settle()
+  expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeDefined()
+  held.release(undefined)
+  await settle()
+  expect(told(/pdf skill was not installed/)).toBeDefined()
+  await ui.unmount()
+})
+
+test('a download that fails while the prompt is being sent is still said', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const held = hang()
+  const taking = hang()
+  skillWorld(on, { wait: held.p, exit: 73 })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'getskill' })
+  sendHeld = taking.p
+  const sending = ui.press({ key: 'send' })
+  await settle()
+  held.release(undefined)
+  await settle()
+  expect(told(/pdf skill was not installed/)).toBeDefined()
+  taking.release(undefined)
+  await sending
+  await ui.unmount()
+})
+
+test('words with digits inside them are still searched for', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { words: 'base64 sha256' })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  expect(seen.urls.some(u => u.includes('q=base64+sha256'))).toBe(true)
+})
+
+const CLEAR = 'In `app.py` the login should return 401 when the password is wrong'
+test('prompts that would be skipped as already clear are only counted: two numbers, no text, the same rewrite', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  on('http.fetch', () => reply('Better prompt'))
+  await $.session.start(START)
+  for (const text of [CLEAR, ROUGH, 'yes do it']) await $.prompt.submit(typed(text))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  // The clear one is still held and rewritten, as before.
+  expect(await ui.find({ type: 'Button', key: 'send' })).toBeDefined()
+  await ui.press({ key: 'send' })
+  await $.prompt.submit(typed(ROUGH))
+  await settle()
+  expect(stored.clearCount).toEqual({ since: expect.any(String), checked: 2, clear: 1 })
+  await ui.unmount()
+})
+
+test('nothing is counted with the record turned off', { options: { learn: false } }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  on('http.fetch', () => reply('Better prompt'))
+  await $.session.start(START)
+  await $.prompt.submit(typed(CLEAR))
+  await settle()
+  expect(stored.clearCount).toBeUndefined()
+})
+
+const CLEAR_OR_NOT: [string, boolean][] = [
+  [CLEAR, true],
+  ['src/api/ must pass the tests after the change', true],
+  ['add a --dry-run flag so that nothing is written', true],
+  ['~/work/report.csv should have one row per client', true],
+  ['the login page should work properly again', false],
+  ['make app.py a lot better please', false],
+  ['app.py prints the wrong total, fix it', false],
+  ['the second one in app.py should return early', false],
+  ['the Node.js server should start faster', false],
+  ['the yes/no question should be shorter', false],
+  ['and/or/but the design should pop', false],
+  ['fix utils.py, its output should be right', false],
+  ['the design should look good on mac/windows/linux', false],
+  ['we should ship 24/7/365 support', false],
+  ['what does app.py return?', false],
+  ['why does src/api/users.py return 500?', false],
+  ['I have to pass the exam, summarize chapter3.pdf', false],
+  ['do the above for b.py, should return the same', false],
+  ['the fix we discussed for app.py should go in now', false],
+  ['in app.py, do what I said earlier, tests should pass', false],
+  ['fix utils.py so the tests pass, same as before', false],
+  ['app.py should work like this', false],
+]
+test('a prompt looks clear only with a target, a finish line and nothing that leans on the chat', () => {
+  for (const [text, is] of CLEAR_OR_NOT) expect([text, looksClear(text)]).toEqual([text, is])
+  // A long pasted run, up to the length Ape-PI takes, does not stall it.
+  const from = Date.now()
+  for (const run of ['a.', 'a-', 'a', 'a/']) looksClear(run.repeat(20_000 / run.length))
+  expect(Date.now() - from).toBeLessThan(500)
+})
+
+// Made up, shaped like the real ones.
+const HELD = ['sk-proj-0123456789abcdefghijABCDEF', 'ghp_0123456789abcdefghij0123456789ABCDEF', '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----', 'csk-0123456789abcdefghij0123456789abcdefghij', 'fw_0123456789abcdefghij01', 'tgp_v1_0123456789abcdefghij0123456789abcdefghij']
+for (const [i, held] of HELD.entries())
+  test(`a prompt that holds a key goes to no other AI and no skill search (${i + 1})`, { options: {} }, async ($, on) => {
+    engine(on, 'chatgpt', { chatgpt: 'k' })
+    const seen = skillWorld(on)
+    await $.session.start(START)
+    const prompt = `please fill in the club form with ${held} for me`
+    expect((await $.prompt.submit(typed(prompt))).text).toBe(prompt)
+    await settle()
+    expect([seen.urls, seen.small]).toEqual([[], []])
+  })
+
+const said = (text: string) => ({ value: { isAnswered: true, text, usage: { output_tokens: 1 } } })
+const skillTexts = async (ui: { findAll: (q: { type: 'Text' }) => Promise<{ text: string }[]> }) => (await ui.findAll({ type: 'Text' })).map(l => l.text).filter(x => /skill/i.test(x))
+// The first answer about search words waits until `land` is called; picks answer at once.
+const slowWords = () => {
+  const lands: (() => void)[] = []
+  const model = (p: string) => (p.startsWith('<prompt>') ? said('1') : new Promise(ok => lands.push(() => ok(said('pdf forms')))))
+  return { lands, model }
+}
+
+for (const when of ['after', 'during'] as const)
+  test(`a skill found ${when} a push that began mid-search is still offered`, { options: {} }, async ($, on) => {
+    engine(on, 'chatgpt', { chatgpt: 'k' })
+    let end = () => {}
+    const pushed = new Promise<void>(ok => (end = ok))
+    const { lands, model } = slowWords()
+    skillWorld(on, { model, ...(when === 'during' ? { push: () => pushed } : {}) })
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    void ui.press({ key: 'push' }).catch(() => undefined)
+    await settle()
+    lands[0]!()
+    await settle()
+    end()
+    await settle()
+    expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Looking for a skill/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+test('a reload mid-search leaves no search shown, and Find a skill is offered again', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  skillWorld(on, { model: () => new Promise(() => {}) })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  // While it looks, there is no button to start a second search.
+  expect(await ui.find({ type: 'Button', key: 'findskill' })).toBeUndefined()
+  await $.session.start(START)
+  await settle()
+  expect(await skillTexts(ui)).toEqual([])
+  expect(await ui.find({ type: 'Button', key: 'findskill' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('GitHub refusing is told as a failed search, not as nothing found', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  skillWorld(on, { net: u => (u.includes('api.github.com') ? { value: { status: 403, ok: false, headers: {}, text: '{}' } } : undefined) })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /The skill search failed/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /No skill found/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the faces on the figures do not take their clay outline', () => {
+  for (const drawing of [art.THINKING, art.SEARCHING, art.FOUND, art.NOT_FOUND]) expect(drawing).toContain('<g stroke="none" transform="translate(')
+})
+
+test('a long code name is not taken for a key', () => {
+  for (const name of ['fw_getSha256OfImageBuffer', 'fw_UpdateDeviceConfiguration']) expect(holdsKey(`rename ${name} in the driver`)).toBe(false)
+})
+
+test('a prompt that holds a key offers no skill search and reports none', { options: {} }, async ($, on) => {
+  engine(on, 'claude')
+  skillWorld(on, { words: 'pdf forms' })
+  await $.session.start(START)
+  await $.prompt.submit(typed(`${FORM} with ${HELD[1]}`))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'findskill' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /No skill found/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the second of two prompts submitted at once goes as typed, not as cancelled', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  on('http.fetch', () => reply('Better prompt'))
+  await $.session.start(START)
+  const both = await Promise.all([$.prompt.submit(typed(ROUGH)), $.prompt.submit(typed('and also check the signup page for me'))])
+  expect(both.filter(r => /cancelled/i.test(JSON.stringify(r)))).toEqual([])
 })

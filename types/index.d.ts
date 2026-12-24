@@ -46,6 +46,28 @@ export type Setup = {
   isCounting?: boolean
 }
 
+/** A search for a skill that has not offered one: under way, or how it ended. */
+export type Hunt = { draft: number; status: 'looking' | 'none' | 'failed' }
+
+/** A skill from skills.sh that may help with the held prompt. */
+export type Skill = {
+  /** The draft it was found for. */
+  draft: number
+  source: string
+  name: string
+  about: string
+  installs: number
+  /** The auditor that gave its one warning, as skills.sh spells it in links. Empty when every audit passed. */
+  warning?: string
+  /** What was typed into skills.sh to find it. */
+  words: string
+  status: 'offered' | 'getting' | 'had'
+  /** Why the download failed. */
+  error?: string
+  /** The line that tells Claude to use it, once it is installed. */
+  use?: string
+}
+
 /** How much room the row takes. Kept in $.store, so the next session starts the same way. */
 export type View = {
   /** One short line. A prompt waiting for approval still shows in full. */
@@ -56,6 +78,6 @@ export type View = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'ape-pi': { provider: string; draft: Draft | null; passNext: string; setup: Setup; view: View; aside: readonly string[] }
+    'ape-pi': { provider: string; draft: Draft | null; skill: Skill | null; hunt: Hunt | null; setup: Setup; view: View; aside: readonly string[] }
   }
 }

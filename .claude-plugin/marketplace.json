@@ -1,11 +1,12 @@
 {
   "name": "ape-pi",
+  "metadata": { "description": "Ape-PI rewrites prompts for Claude Code and lets you review them before sending." },
   "owner": { "name": "Ape-PI" },
   "plugins": [
     {
       "name": "ape-pi",
       "source": "./",
-      "description": "Another AI rewrites your prompt the way an expert Claude Code user would. You approve it, then it goes to Claude."
+      "description": "Claude, or another AI you pick, rewrites your prompt the way an expert Claude Code user would. You approve it, then it goes to Claude."
     }
   ]
 }

@@ -446,3 +446,15 @@ export const judge = (r: Rewrite) => {
 
   return fired
 }
+
+// Keys and tokens as their issuers shape them. A prompt that holds one goes to no AI but the one it was typed for. A list of shapes is never complete.
+// shortcut: an fw_ key needs digits in two places, so code names like fw_getSha256OfImageBuffer pass; a rare key with one group is missed. Match the saved keys too if that matters.
+export const SECRETS = /\b(?:sk-(?:proj-|ant-|or-v1-|svcacct-)?(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{35}|gsk_[A-Za-z0-9]{32,}|xai-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|hf_[A-Za-z0-9]{30,}|csk-(?=[a-z]*[0-9])[a-z0-9]{32,}|fw_(?=[A-Za-z]*\d+[A-Za-z]+\d)[A-Za-z0-9]{20,}|tgp_v1_[A-Za-z0-9_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g
+export const holdsKey = (text: string) => text.search(SECRETS) >= 0
+
+// A count only, for now: would a prompt be clear enough to send as typed? It needs a file, a path, `code` or a --flag, a word for what done looks like, and nothing that leans on the chat. English only; in doubt, no.
+// Runs are bounded so a long pasted blob is not rescanned from every character.
+const TARGET = /`[^`]+`|(?:^|\s)--[a-z][\w-]+|(?:^|\s)(?:~|\.{1,2})?\/[\w.-]{1,100}\/|(?:^|\s)(?:[a-z][\w.-]{0,60}\/){2,8}(?=\s|$)|\b(?!(?:node|next|vue|react|three|express|d3)\.js\b)[\w-]{1,100}\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|swift|kt|c|h|cpp|cs|php|sh|sql|html|css|json|ya?ml|toml|md|txt|csv|xlsx?|docx?|pdf)\b/i
+const DONE = /\b(?:should|must|until|so that|expected|expects|returns|prints|passes)\b/i
+const LEANS = /\b(?:it|its|this|that|those|these|them|above|same|earlier|before|previous|discussed)\b|\bthe (?:first|second|third|last|other) one\b/i
+export const looksClear = (text: string) => !text.includes('?') && TARGET.test(text) && DONE.test(text) && !LEANS.test(text.replace(/\bso that\b/gi, ''))
