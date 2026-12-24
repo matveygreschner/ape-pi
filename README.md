@@ -239,11 +239,11 @@ Rewrite style (sharpen, tidy, ask), the shortest prompt to improve, "Send withou
 
 ## License and name
 
-Ape-PI is not open source. You may install it, use it and read its code; you may not copy, change, share or sell it without written permission. [LICENSE](LICENSE) has the terms. Versions up to 0.7.0 were released under the MIT license, and those copies stay under it. The name Ape-PI™ and the logo are not for reuse ([TRADEMARK.md](TRADEMARK.md)).
+Ape-PI is not open source. You may install it, use it and read its code; you may not copy, change, share or sell it without written permission. [LICENSE](LICENSE) has the terms. Releases up to 0.7.0 went out under the MIT license, and those copies stay under it. Earlier builds published later (0.3.0, 0.5.0 to 0.5.2, 0.6.0 to 0.6.4) are under the proprietary license. The name Ape-PI™ and the logo are not for reuse ([TRADEMARK.md](TRADEMARK.md)).
 
 ## Version history
 
-Three days of building, one line per version. 0.4.0 was the first public release. Git tags mark the versions published here; the ones in between were built and tried on the author's machine.
+Three days of building, one line per version. 0.4.0 was the first public release. Git tags mark each version; the ones that were only built and tried on the author's machine were added later as they were.
 
 | Version | Date | What changed |
 | --- | --- | --- |
