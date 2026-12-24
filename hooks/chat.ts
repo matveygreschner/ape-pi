@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 import type { SessionMessage } from 'claude-code'
 
 // How much of the chat Claude rereads for a rewrite: the newest messages, each cut in the middle when long, then older parts that match the prompt.

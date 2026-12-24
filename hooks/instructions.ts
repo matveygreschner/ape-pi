@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 import { clip } from './criteria'
 
 // What the rewriter is told, and how its reply is read. The row in Claude Code and the Codex port (not released yet) share it.

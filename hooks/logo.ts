@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 // The Neanderthal face, drawn beside the name in the row and, as FACE, on the figures in ember.ts. assets/logo.svg is the same drawing: keep the two the same, but for the viewBox, which here is cut close so the face lines up with what is under it.
 // Shaded in shades of the row's clay, lit from the upper left, so it reads on light and dark alike. Near-black brows and eyes on a pale face in dark hair carry it small and from far off; the clay rim holds the outline on a dark background. The strands and glints are for large sizes.
 // No transforms or classed animation here: a drawing that wants the eyes to blink animates .eyes itself.

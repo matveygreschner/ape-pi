@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 import type { EngineInterface, SessionMessage } from 'claude-code'
 
 import { untag } from './chat'

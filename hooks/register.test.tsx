@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 import { holdsKey } from './criteria'
 import * as art from './ember'
 import { expect, test as run, type TestBody, type TestOptions } from 'claude-code/testing'

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 // What Ape-PI checks a rewrite against: one ordered list. Every entry is plain code and asks no model, so it answers the same way each time and costs no wait.
 // Three places read the list: the check before a rewrite is shown, the gate before one is sent with nobody reading it, and the regression check.
 // A new entry goes in only with a count, on recorded rewrites, of how often it fires on a good one.

@@ -1,0 +1,26 @@
+Ape-PI
+Copyright (C) 2026 Matvey Greschner
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation. It is distributed without any warranty; without
+even the implied warranty of merchantability or fitness for a particular
+purpose. See the file LICENSE for the terms.
+
+Additional terms, under section 7 of that license:
+
+(b) Credit. Every copy and modified version must preserve this notice and this
+    attribution, in its source and in any legal notices it displays:
+    "Based on Ape-PI by Matvey Greschner,
+    https://github.com/matveygreschner/ape-pi"
+
+(c) Origin. A modified version must be marked as changed and must not be
+    presented as the original Ape-PI.
+
+(e) Name and logo. This license grants no rights under trademark law to the
+    name "Ape-PI" or the caveman (Neanderthal) logo. A copy or modified version
+    therefore needs its own name and logo. See TRADEMARK.md.
+
+Earlier releases. Versions 0.4.0 and 0.6.5 to 0.7.0 were released under the MIT
+License and stay under it. Versions 0.3.0, 0.5.0 to 0.5.2, 0.6.0 to 0.6.4 and
+0.7.1 carry a proprietary license. The terms above apply from version 0.7.2.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional terms: see NOTICE.
 """The goal-and-score loop: every rewrite gets a score from 0 to 100 against the written goal of its prompt.
 
     python3 check/loop.py run [draws] [--set prompts.json] [--goals goals.json] [--variant change.json] [--out folder]

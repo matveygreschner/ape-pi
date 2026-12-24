@@ -10,8 +10,8 @@
 <p align="center"><b>See your prompt rewritten before Claude gets it.</b><br>A Claude Code plugin. Claude rewrites it, or an AI you pick. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.7.1" src="https://img.shields.io/badge/version-0.7.1-1d1d1f">
-  <img alt="Proprietary license" src="https://img.shields.io/badge/license-proprietary-1d1d1f">
+  <img alt="Version 0.7.2" src="https://img.shields.io/badge/version-0.7.2-1d1d1f">
+  <img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
 </p>
@@ -218,7 +218,7 @@ Rewrite style (sharpen, tidy, ask), the shortest prompt to improve, "Send withou
 
 ## License and name
 
-Ape-PI is not open source. You may install it, use it and read its code; you may not copy, change, share or sell it without written permission. [LICENSE](LICENSE) has the terms. Releases up to 0.7.0 went out under the MIT license, and those copies stay under it. Earlier builds published later (0.3.0, 0.5.0 to 0.5.2, 0.6.0 to 0.6.4) are under the proprietary license. The name Ape-PI™ and the logo are not for reuse ([TRADEMARK.md](TRADEMARK.md)).
+Ape-PI is open source under the [GNU AGPL version 3](LICENSE). You may use, copy, change and share it. If you share a copy or changed version, or let people use a changed one over a network, you must credit Matvey Greschner and share its source under the same license. It also needs its own name and logo: [NOTICE](NOTICE) has those terms. Versions 0.4.0 and 0.6.5 to 0.7.0 went out under the MIT license, and those copies stay under it. Versions 0.3.0, 0.5.0 to 0.5.2, 0.6.0 to 0.6.4 and 0.7.1 keep the proprietary license they carry. The name Ape-PI™ and the logo are not for reuse ([TRADEMARK.md](TRADEMARK.md)).
 
 ## Version history
 
@@ -243,3 +243,4 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.9 | 19 Dec 2026 | A rewrite no longer tells Claude to stop, wait or ask you when you did not. It keeps your own word for a thing even where the README names it otherwise, and treats what a README says as a guess to check in the code. A format agreed in the chat is no longer taken for something made up. |
 | 0.7.0 | 19 Dec 2026 | Work on a Codex version, which does not work yet. |
 | 0.7.1 | 23 Dec 2026 | More work on the Codex version, which does not work yet. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new license: versions up to 0.7.0 were MIT, this one is proprietary. |
+| 0.7.2 | 23 Dec 2026 | New license: GNU AGPL version 3. The name and logo are not part of it. Nothing else changes. |

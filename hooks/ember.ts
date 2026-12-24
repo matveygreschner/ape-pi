@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 // The drawings of the row's look. Strings only: the row in register.tsx places them.
 // Each Svg carries its own ink and its own motion, so light appearance and reduced motion are handled inside it.
 

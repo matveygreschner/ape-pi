@@ -1,6 +1,6 @@
 # The Ape-PI name and logo
 
-"Ape-PI™" and the Neanderthal logo are not licensed for reuse (see [LICENSE](LICENSE)).
+"Ape-PI™" and the Neanderthal logo are not covered by the code license (see [NOTICE](NOTICE)). A copy or changed version of the code needs its own name and logo.
 
 You can, without asking, say truthfully that something "works with Ape-PI".
 

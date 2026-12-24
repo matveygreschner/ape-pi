@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Ape-PI: Claude, or another AI you pick, rewrites your prompt the way an expert Claude Code user would. You approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -79,7 +79,7 @@
   "author": {
     "name": "Matvey Greschner"
   },
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "AGPL-3.0-only",
   "homepage": "https://github.com/matveygreschner/ape-pi",
   "repository": "https://github.com/matveygreschner/ape-pi"
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 // The live check's own hooks module. It is not part of the plugin: hooks/hooks.json never names it, so an installed
 // Ape-PI never loads it. check/live.py copies the plugin to a folder of its own, names this file as that copy's only
 // module, and starts Claude Code in one of the example projects it built, once per example. The prompt it gets is "<example id> <draw>", or "<example id> <draw> <kind>" to have the one learned sentence on for that kind.

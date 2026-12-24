@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional terms: see NOTICE.
 """The live check: the example prompts, through the plugin's real rewrite, on this machine's Claude.
 
     python3 check/live.py [draws] [--learned] [--set prompts.json]

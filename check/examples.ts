@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 // The examples a change is checked on: twelve rough prompts, two made-up projects, two made-up chats, and for each
 // prompt two rewrites recorded from real runs of today's instructions. Every project, person and company name in this
 // file is invented. The libraries, tools, browsers and devices it names (React, Vite, Vitest, Leaflet, pytest, Safari,

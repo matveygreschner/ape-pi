@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see NOTICE.
 export type Draft = {
   /** When the rewrite started: tells one attempt from the next. */
   id: number
