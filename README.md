@@ -16,7 +16,7 @@
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
 </p>
 
-People already paste a rough prompt into another AI, ask it for a better one, and copy the result into Claude. Ape-PI does that inside Claude Code in one step, and you approve the rewrite before Claude sees it.
+People already paste a rough prompt into another AI, ask it to rewrite it, and copy the result into Claude. Ape-PI does that inside Claude Code in one step, and you approve the rewrite before Claude sees it.
 
 | 1. Type | 2. Claude rewrites it | 3. You approve |
 | :-- | :-- | :-- |

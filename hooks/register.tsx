@@ -1492,7 +1492,7 @@ export const register: Register = (on, options) => {
         )
       }
     } else if (who === 'off') {
-      rows.push(<Text dimColor>Pick an AI and it rewrites each prompt the way an expert Claude Code user would. You approve it first.</Text>)
+      rows.push(<Text dimColor>Pick an AI and it rewrites each prompt into a fuller ask. You approve it first.</Text>)
     } else if (who === 'codex' && s.codex === 'missing') {
       rows.push(
         <Text dimColor>Codex is OpenAI's command-line tool. It lets Ape-PI use your ChatGPT plan with no API key, but it is not installed.</Text>,
