@@ -7672,6 +7672,29 @@ test('a download that fails while the prompt is being sent is still said', { opt
   await ui.unmount()
 })
 
+test('a word or two too many are cut to four and searched', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const seen = skillWorld(on, { words: 'excel three statement financial modeling' })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  expect(seen.urls.some(u => u.includes('q=excel+three+statement+financial&'))).toBe(true)
+})
+
+test('a search that finds nothing gets one more in other words', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  let asked = 0
+  const seen = skillWorld(on, {
+    model: p => ({ value: { isAnswered: true, text: p.startsWith('<prompt>') ? '1' : asked++ ? 'pdf' : 'papers', usage: { output_tokens: 3 } } }),
+    net: u => (u.includes('/api/search?q=papers') ? { value: { status: 200, ok: true, headers: {}, text: '{"skills":[]}' } } : undefined),
+  })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  expect(asked).toBe(2)
+  expect(seen.urls.some(u => u.includes('/api/search?q=pdf&'))).toBe(true)
+})
+
 test('words with digits inside them are still searched for', { options: {} }, async ($, on) => {
   engine(on, 'chatgpt', { chatgpt: 'k' })
   const seen = skillWorld(on, { words: 'base64 sha256' })

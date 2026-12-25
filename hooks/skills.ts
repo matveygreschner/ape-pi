@@ -77,17 +77,26 @@ async function aboutOf($: EngineInterface, source: string, name: string) {
 export async function findSkill($: EngineInterface, prompt: string, skip: ReadonlySet<string>): Promise<Found | undefined> {
   // The words go to a public website: a prompt with a key in it is not searched for.
   if (holdsKey(prompt)) return undefined
-  const words = (await askSmall($, TOPIC, clip(prompt, 4000))).toLowerCase()
-  // Digits in words with no letter add up: a number split into groups is still a number.
-  const loose = words.split(' ').filter(w => !/[a-z]/.test(w)).join('').replace(/\D/g, '')
-  if (!WORDS.test(words) || loose.length > 4 || /^none\b/.test(words)) return undefined
-  // A long search finds little, and the first page is often skills that fail a check or do another job. So a shorter one follows until something fits.
   const tried = new Set(skip)
-  for (const q of new Set([words, words.split(' ').slice(0, 2).join(' '), words.split(' ')[0]!])) {
-    const fit = await candidates($, q, tried)
-    const best = await choose($, prompt, fit)
-    if (best) return best
-    for (const s of fit) tried.add(s.name)
+  let first = ''
+  // A search that finds nothing that fits gets one more, in other words.
+  for (const again of [false, true]) {
+    const said = (await askSmall($, again ? `${TOPIC}\n\nA search for "${first}" found nothing that fits. Answer with different words: the wider craft, or another name for it.` : TOPIC, clip(prompt, 4000))).toLowerCase()
+    if (/^none\b/.test(said)) return undefined
+    // Haiku often says a word or two more than asked. The first four of up to six are searched; a sentence or a long number is not.
+    const all = said.split(' ')
+    const words = all.length > 6 || /\d{4}/.test(said) ? '' : all.slice(0, 4).join(' ')
+    // Digits in words with no letter add up: a number split into groups is still a number.
+    const loose = all.filter(w => !/[a-z]/.test(w)).join('').replace(/\D/g, '')
+    first = WORDS.test(words) && loose.length <= 4 ? words : ''
+    if (!first) return undefined
+    // A long search finds little, and the first page is often skills that fail a check or do another job. So a shorter one follows until something fits.
+    for (const q of new Set([words, words.split(' ').slice(0, 2).join(' '), words.split(' ')[0]!])) {
+      const fit = await candidates($, q, tried)
+      const best = await choose($, prompt, fit)
+      if (best) return best
+      for (const s of fit) tried.add(s.name)
+    }
   }
   return undefined
 }
