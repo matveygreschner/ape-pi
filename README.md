@@ -10,7 +10,7 @@
 <p align="center"><b>See your prompt rewritten before Claude gets it.</b><br>A Claude Code plugin. Claude rewrites it, or an AI you pick. You are the API.</p>
 
 <p align="center">
-  <img alt="Version 0.7.2" src="https://img.shields.io/badge/version-0.7.2-1d1d1f">
+  <img alt="Version 0.7.3" src="https://img.shields.io/badge/version-0.7.3-1d1d1f">
   <img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
@@ -135,7 +135,7 @@ In Claude Code, when a prompt asks for work in a tool, service, framework, file 
 
 Claude's small model reads your prompt (for a follow-up, its rewrite) and picks up to four plain search words. Those words go to skills.sh, sometimes shorter sets in up to two more searches. When a skill is offered, the row shows the words that found it. The prompt itself does not. The names of the skills found go to skills.sh for their audits, and the picked repository's name goes to GitHub. The first download also gets the installer from npm.
 
-A skill is offered only if it has 1,000 installs, a public GitHub repository with 100 stars, and at least two security audits. One of them may have given a warning. The row then says which auditor it was, and **Read the warning** opens its reasons. A skill with two warnings, or one that failed an audit, is never offered. The audits are read again when you press the button, and a new warning stops the download. The download is the repository's newest version, which can be newer than the one that was audited. A skill you already have is never replaced. These checks lower the risk, but a skill is still a stranger's instructions and can run commands as you. Nothing is offered with "Send without asking" on. Turn it off with the **Suggest skills** setting.
+A skill is offered only if it has 1,000 installs, a public GitHub repository with 100 stars, and at least two security audits. One of them may have given a warning. The row then says which auditor it was, and **Read the warning** opens its reasons. A skill with two warnings, or one that failed an audit, is never offered. The audits are read again when you press the button, and a new warning stops the download. The download is the repository's newest version, which can be newer than the one that was audited. A skill you already have is never replaced. These checks lower the risk, but a skill is still a stranger's instructions and can run commands as you. With "Send without asking" on, no skill is searched for by itself. A rewrite that waits for you still has **Find a skill**, and pressing it can offer one. Turn off the **Suggest skills** setting to stop both.
 
 ## The checks on a rewrite
 
@@ -242,5 +242,6 @@ Three days of building, one line per version. 0.4.0 was the first public release
 | 0.6.8 | 18 Dec 2026 | A limit you type without the apostrophe ("dont touch the tests yet") is now read as yours. Before, the check took it for one the rewrite had added and the mend removed it. `check/loop.py` is new: every example prompt has a written goal in `check/goals.json`, and each rewrite gets a score from 0 to 100 against it. |
 | 0.6.9 | 19 Dec 2026 | A rewrite no longer tells Claude to stop, wait or ask you when you did not. It keeps your own word for a thing even where the README names it otherwise, and treats what a README says as a guess to check in the code. A format agreed in the chat is no longer taken for something made up. |
 | 0.7.0 | 19 Dec 2026 | Work on a Codex version, which does not work yet. |
-| 0.7.1 | 23 Dec 2026 | More work on the Codex version, which does not work yet. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new license: versions up to 0.7.0 were MIT, this one is proprietary. |
+| 0.7.1 | 23 Dec 2026 | More work on the Codex version, which does not work yet. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new proprietary license. [License and name](#license-and-name) says which older versions were MIT. |
 | 0.7.2 | 23 Dec 2026 | New license: GNU AGPL version 3. The name and logo are not part of it. Nothing else changes. |
+| 0.7.3 | 24 Dec 2026 | **Get skill** fixes. If Claude refuses a send while a skill is downloading, your rewrite now keeps the line that uses it. A prompt that goes without that line now says so, once, and no longer claims it had already gone when it had not. This page is also corrected on which older versions were MIT and on skills with "Send without asking" on. |

@@ -745,6 +745,8 @@ const under = new Map<string, number>()
 let isStarting = false
 // Drafts whose prompt went to Claude while the row could not be cleared. The row does not offer them again, and Send does nothing for them.
 const sent = new Set<number>()
+// Drafts being pushed further: the push says where their skill line went.
+const pushing = new Set<number>()
 /** The draft as the row may offer it: none when its prompt already went to Claude. */
 const live = (d: Draft | null) => (d && sent.has(d.id) ? null : d)
 // Buttons belong to one rendering of a draft. A late press must not affect a replacement or a send in progress.
@@ -887,6 +889,15 @@ const addUse = async ($: EngineInterface, id: number) => {
   return isThere
 }
 
+// The download and the send can both end up here for one skill: it is said once.
+const sayGone = async ($: EngineInterface, name: string) => {
+  let isSaid = false
+  await update($, skill, now => {
+    isSaid = now?.name === name && now.isTold === true
+    return now?.name === name ? { ...now, isTold: true } : now
+  })
+  if (!isSaid) $.ui.toast(`The ${name} skill is installed, but its line is not in your prompt, so ask Claude to use it.`)
+}
 const isIt = (now: Skill | null, s: Skill): now is Skill => now?.name === s.name && now.source === s.source && now.status === 'getting'
 /** The row's Get skill: downloads it, then adds a line to the rewrite that has Claude use it. A second press does nothing. */
 const getSkill = async ($: EngineInterface, s: Skill) => {
@@ -901,7 +912,11 @@ const getSkill = async ($: EngineInterface, s: Skill) => {
     // Push further may have moved the skill to a newer draft meanwhile. A push still running adds the line when it ends.
     let at = s.draft
     await update($, skill, (now): Skill | null => (isIt(now, s) ? ((at = now.draft), { ...now, status: 'had', use }) : now))
-    if (!(await addUse($, at)) && (await read($, draft))?.status !== 'working') $.ui.toast(`The ${s.name} skill is installed. Your prompt had already gone, so ask Claude to use it in your next one.`)
+    // While this draft is pushed or sent, how that ends decides what is said. Another prompt's rewrite decides nothing.
+    if (!(await addUse($, at)) && !pushing.has(at)) {
+      const shown = await read($, draft)
+      if (!(shown?.id === at && shown.status === 'sending') && !shown?.improved.includes(use)) await sayGone($, s.name)
+    }
   } catch (err) {
     const error = clean(err instanceof Error ? err.message : String(err))
     let at = -1
@@ -933,6 +948,10 @@ const send = async ($: EngineInterface, o: PluginOptions, d: Draft, text: string
   const isIn = entered !== undefined && entered.drop === undefined
   await update($, draft, now => (now?.id !== d.id ? now : isIn ? null : { ...d, error: `Claude did not take it. ${d.status === 'failed' ? 'Press Send my original again' : 'Try again'}.` }))
   if (isIn) void recordEnd($, o, d, end, text.length)
+  // A skill can have landed while the send was out: a refused draft still takes its line, and a prompt sent without it is said.
+  const s = await read($, skill)
+  if (!isIn) await addUse($, d.id)
+  else if (s?.draft === d.id && s.use && !text.includes(s.use)) await sayGone($, s.name)
   await offerBack($)
 }
 
@@ -1011,6 +1030,7 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
     return isMine ? null : now
   })
   if (!isMine) return
+  pushing.add(d.id)
   // A pushed rewrite adds the most, so it is never sent from here: it waits to be read.
   const pushed = await start($, o, d.original, true).catch(() => null)
   if (pushed?.status === 'ready') {
@@ -1018,6 +1038,7 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
     await update($, skill, now => (now?.draft === d.id ? { ...now, draft: pushed.id } : now))
     await update($, hunt, now => (now?.draft === d.id ? { ...now, draft: pushed.id } : now))
     await addUse($, pushed.id)
+    pushing.delete(d.id)
     return void recordEnd($, o, d, 'pushed')
   }
   // A push that failed, could not start or was cancelled costs nothing: the first rewrite is back, unless another prompt is held by now.
@@ -1028,8 +1049,11 @@ const push = async ($: EngineInterface, o: PluginOptions, d: Draft) => {
 
     return isBack ? { ...d, error } : now
   })
-  // A skill can have landed while the push ran.
-  if (isBack) await addUse($, d.id)
+  // A skill can have landed while the push ran. With the row taken, its line has nowhere to go.
+  const hasUse = isBack && (await addUse($, d.id))
+  pushing.delete(d.id)
+  const s = await read($, skill)
+  if (!hasUse && s?.draft === d.id && s.status === 'had') await sayGone($, s.name)
   // The push itself ended as a failure or a cancel. The first rewrite is still open: its own end is written down when it comes.
   if (pushed) void recordEnd($, o, pushed, 'failed')
   else if (pushed === undefined) void recordEnd($, o, { by: d.by, original: d.original }, 'cancelled')

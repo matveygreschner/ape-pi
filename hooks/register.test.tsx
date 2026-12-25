@@ -467,7 +467,7 @@ test('the model dropdown lists what the service offers, and the choice is kept a
 
 // Like `engine`, but with every stored key seedable and the fill / submit answers changeable. `on` may register a hook only once per test.
 const rig = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1], values: Record<string, unknown>) => {
-  const r = { values, entered: [] as string[], filled: [] as string[], modes: [] as string[], toasts: [] as string[], canFill: true, isOpen: true, store: {} as Record<string, unknown> }
+  const r = { values, entered: [] as string[], filled: [] as string[], modes: [] as string[], toasts: [] as string[], canFill: true, isOpen: true, gate: undefined as Promise<unknown> | undefined, store: {} as Record<string, unknown> }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('store.get', (_, e) => ({ value: r.values[e.key] }))
   toasts = r.toasts
@@ -476,7 +476,7 @@ const rig = (on: Parameters<NonNullable<Parameters<typeof test>[2]>>[1], values:
   let now = 0
   on('clock.now', () => ({ value: (now += 1000) }))
   on('prompt.fill', (_, e) => (r.filled.push(e.text), r.modes.push(e.mode), { isFilled: r.canFill }))
-  on('prompt.submit', (_, e) => (r.entered.push(e.text), r.isOpen ? { text: e.text } : { drop: 'busy' }) as never)
+  on('prompt.submit', async (_, e) => (r.entered.push(e.text), await r.gate, r.isOpen ? { text: e.text } : { drop: 'busy' }) as never)
 
   return r
 }
@@ -7330,6 +7330,95 @@ test('a skill that fails its check at the press, or fails to download, says so a
   await ui.unmount()
 })
 
+for (const isTaken of [false, true])
+  test(`a skill that lands while a send is under way that Claude ${isTaken ? 'takes is announced' : 'refuses is still used'}`, { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'chatgpt', keys: { chatgpt: 'k' } })
+  let land = () => {}
+  let answer = () => {}
+  skillWorld(on, { wait: new Promise<void>(ok => (land = ok)) })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  void ui.press({ key: 'getskill' }).catch(() => undefined)
+  await settle()
+  r.isOpen = isTaken
+  r.gate = new Promise<void>(ok => (answer = ok))
+  const other = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  void other.press({ key: 'send' }).catch(() => undefined)
+  await settle()
+  for (const go of [land, answer]) {
+    go()
+    await settle()
+  }
+  expect(r.toasts.some(t => /its line is not in your prompt/.test(t))).toBe(isTaken)
+  if (!isTaken) {
+    r.isOpen = true
+    await ui.press({ key: 'send' })
+    expect(r.entered.at(-1)).toMatch(/Use the pdf skill for this/)
+  }
+  await ui.unmount()
+})
+
+test('a skill that lands as the send finishes is announced once', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'chatgpt', keys: { chatgpt: 'k' } })
+  let land = () => {}
+  let answer = () => {}
+  skillWorld(on, { wait: new Promise<void>(ok => (land = ok)) })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  void ui.press({ key: 'getskill' }).catch(() => undefined)
+  await settle()
+  r.gate = new Promise<void>(ok => (answer = ok))
+  const other = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  void other.press({ key: 'send' }).catch(() => undefined)
+  await settle()
+  answer()
+  land()
+  await settle()
+  expect(r.toasts.filter(t => /its line is not in your prompt/.test(t)).length).toBe(1)
+  await ui.unmount()
+})
+
+test('a skill that lands while the next prompt is being rewritten is still said to be out of the last one', { options: {} }, async ($, on) => {
+  const r = rig(on, { provider: 'chatgpt', keys: { chatgpt: 'k' } })
+  let land = () => {}
+  skillWorld(on, { wait: new Promise<void>(ok => (land = ok)), push: () => new Promise<void>(() => {}) })
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  void ui.press({ key: 'getskill' }).catch(() => undefined)
+  await settle()
+  await ui.press({ key: 'send' })
+  await settle()
+  void $.prompt.submit(typed(FORM + ' and also the header')).catch(() => undefined)
+  await settle()
+  land()
+  await settle()
+  expect(r.toasts.filter(x => /its line is not in your prompt/.test(x)).length).toBe(1)
+  await ui.unmount()
+})
+
+test('the original sent after a skill was installed is said to go without its line', { options: {} }, async ($, on) => {
+  const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+  skillWorld(on)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(told(/its line is not in your prompt/)).toBeUndefined()
+  await ui.press({ key: 'original' })
+  await settle()
+  expect(entered).toEqual([FORM])
+  expect(told(/its line is not in your prompt/)).toBeDefined()
+  await ui.unmount()
+})
+
 test('a skill turned down is not offered again, and one that lands after Send is only announced', { options: {} }, async ($, on) => {
   const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
   skillWorld(on)
@@ -7385,7 +7474,7 @@ for (const [when, isFailed] of [['before', false], ['after', false], ['before', 
       await settle()
     }
     expect(await ui.find({ type: 'Text', text: /pdf skill is installed, and the prompt now/ })).toBeDefined()
-    expect(told(/already gone/)).toBeUndefined()
+    expect(told(/its line is not in your prompt/)).toBeUndefined()
     await ui.press({ key: 'send' })
     expect(entered).toEqual([`${isFailed ? 'Better' : 'Bolder'} prompt\n\nUse the pdf skill for this. Its instructions are in /home/x/.claude/skills/pdf/SKILL.md.`])
     await other.unmount()

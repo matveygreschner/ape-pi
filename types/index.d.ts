@@ -64,6 +64,8 @@ export type Skill = {
   /** What was typed into skills.sh to find it. */
   words: string
   status: 'offered' | 'getting' | 'had'
+  /** Set once the row has said the skill's line is not in the prompt. */
+  isTold?: boolean
   /** Why the download failed. */
   error?: string
   /** The line that tells Claude to use it, once it is installed. */
