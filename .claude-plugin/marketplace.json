@@ -6,7 +6,7 @@
     {
       "name": "ape-pi",
       "source": "./",
-      "description": "Claude, or another AI you pick, rewrites your prompt the way an expert Claude Code user would. You approve it, then it goes to Claude."
+      "description": "Claude, or another AI you pick, rewrites your prompt into a fuller ask. You approve it, then it goes to Claude."
     }
   ]
 }
