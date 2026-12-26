@@ -7,17 +7,112 @@
 
 <h1 align="center">Ape-PI</h1>
 
-<p align="center"><b>Review a better prompt before you send it.</b><br>
-<a href="#install">Claude Code 0.7.3</a> · <a href="#codex">Codex 0.3.0</a> · <a href="https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.0/Ape-PI-Codex-0.3.0.zip">Download Codex ZIP</a></p>
+<p align="center"><b>See your rough prompt rewritten, then decide what gets sent.</b><br>
+<a href="#claude-code">Get it for Claude Code</a> · <a href="#codex">Get it for ChatGPT and Codex</a></p>
 
 <p align="center">
-  <img alt="Version 0.7.3" src="https://img.shields.io/badge/Claude-0.7.3-1d1d1f">
+  <img alt="Claude Code version 0.7.3" src="https://img.shields.io/badge/Claude%20Code-0.7.3-1d1d1f">
+  <img alt="ChatGPT and Codex version 0.3.0" src="https://img.shields.io/badge/ChatGPT%20%2B%20Codex-0.3.0-1d1d1f">
   <img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1d1d1f">
-  <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
-  <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
 </p>
 
-## Claude Code
+## Install
+
+There are two versions. Pick the one for the app you type in. You can have both.
+
+| You use | Get | What you see | You need |
+| :-- | :-- | :-- | :-- |
+| Claude Code: terminal, desktop app or IDE | [Claude Code version](#claude-code) | A row above the prompt box | Git |
+| ChatGPT or Codex in the ChatGPT desktop app | [ChatGPT and Codex version](#codex) | A panel beside the chat | Git, and Node.js 22 or newer |
+
+The ChatGPT and Codex version has been tried on a Mac only. It does not work on the ChatGPT website or on a phone.
+
+### Claude Code
+
+Run this in a terminal:
+
+```sh
+claude plugin install ape-pi --marketplace matveygreschner/ape-pi
+```
+
+Start a new Claude Code session. The Ape-PI row is above the prompt box, set to **Claude**. Type a prompt as usual. It works without changing any settings.
+
+You can also install it without leaving Claude Code:
+
+- In a terminal session, type `/plugin install ape-pi --marketplace matveygreschner/ape-pi`. Answer `y` to add the marketplace, then press Enter for the user scope.
+- In the desktop app, click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `matveygreschner/ape-pi`, then **Add plugin**.
+
+<details>
+<summary>Update or remove it</summary>
+
+Update, then start a new session:
+
+```sh
+claude plugin marketplace update ape-pi
+claude plugin update ape-pi@ape-pi
+```
+
+Remove:
+
+```sh
+claude plugin uninstall ape-pi@ape-pi
+claude plugin marketplace remove ape-pi
+```
+
+</details>
+
+<a id="codex"></a>
+
+### ChatGPT and Codex
+
+1. In the ChatGPT desktop app, open **Plugins**, click **Add**, then **Add a marketplace**.
+2. In **Source**, type `matveygreschner/ape-pi`. Leave the other boxes empty and click **Add marketplace**.
+3. Search the plugins for `ape-pi` and add **Ape-PI**.
+4. Quit the app and open it again.
+
+To open Ape-PI, start a new chat, open the side panel at the top right, and pick **Ape-PI**. If you don't see it, look under **…**. In ChatGPT's Chat mode, open it before your first message. If it is missing right after the app starts, open a Codex or Work chat once and try again.
+
+Type a prompt, press **Improve**, read the rewrite, then send it. Set **Wording for** to ChatGPT or Codex to match your chat.
+
+The panel can also find a skill for you, with or without a prompt. That sends search terms to skills.sh and repository names to GitHub. **Settings** turns off the automatic suggestions, and nothing is installed until you confirm.
+
+<details>
+<summary>Install, update or remove it from a terminal</summary>
+
+The ChatGPT app for Mac has the `codex` command inside it. If `codex` is not found in your terminal, run this line first, in the same window:
+
+```sh
+alias codex=/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
+```
+
+Install:
+
+```sh
+codex plugin marketplace add matveygreschner/ape-pi
+codex plugin add ape-pi@ape-pi
+```
+
+Update:
+
+```sh
+codex plugin marketplace upgrade ape-pi
+codex plugin add ape-pi@ape-pi
+```
+
+Remove:
+
+```sh
+codex plugin remove ape-pi@ape-pi
+codex plugin marketplace remove ape-pi
+```
+
+Quit and reopen the app after each one.
+
+</details>
+
+No Git? [Download the ZIP](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.0/Ape-PI-Codex-0.3.0.zip) and follow the [ZIP steps](codex/README.md#install). That page also covers other AIs and what leaves your computer.
+
+## How it works in Claude Code
 
 People already paste a rough prompt into another AI, ask it to rewrite it, and copy the result into Claude. Ape-PI does that inside Claude Code in one step, and you approve the rewrite before Claude sees it.
 
@@ -25,45 +120,10 @@ People already paste a rough prompt into another AI, ask it to rewrite it, and c
 | :-- | :-- | :-- |
 | A rough prompt, in the chat box as usual. | Or pick another: ChatGPT, Gemini, Codex, an open model on your own computer, 14 other services, or one of your own. | **Send to Claude**, **Edit**, **Send my original** or **Discard**. |
 
-## Install
-
-At the prompt of a Claude Code terminal session:
-
-```
-/plugin install ape-pi --marketplace matveygreschner/ape-pi
-```
-
-Answer `y` to add the marketplace, then press Enter for the user scope. Or from a shell:
-
-```
-claude plugin install ape-pi --marketplace matveygreschner/ape-pi
-```
-
-In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `matveygreschner/ape-pi`, then **Add plugin**. Installed at the user scope, it loads in every Claude Code session on that computer: terminal, desktop app and IDE.
-
-It works straight away: a row appears above the prompt box, set to **Claude**. Type a prompt as usual. The rewrite shows above the prompt box next to what you wrote, and you choose **Send to Claude**, **Edit**, **Send my original** or **Discard**. All settings are optional.
-
 <p align="center">
   <img width="760" alt="The Ape-PI row above the prompt box: the typed prompt, the rewrite under it, and the buttons Send to Claude, Edit, Push further, Send my original and Discard" src="assets/rewrite-card.png">
   <br><sub>A picture of the row, drawn from version 0.7.0. The prompt and rewrite are made-up sample text.</sub>
 </p>
-
-## Codex
-
-Ape-PI opens in the Codex desktop sidebar. Improve a prompt, edit the result, then send it to your chat. You can also use **Find a skill** without a draft. Try “find me a skill that helps write better”.
-
-Install with a current Codex CLI and Node.js 22 or newer. Run these commands in a terminal.
-
-```sh
-codex plugin marketplace add matveygreschner/ape-pi
-codex plugin add ape-pi@ape-pi
-```
-
-Reopen Codex and ask it to open the Ape-PI panel. If you already added this marketplace, run `codex plugin marketplace upgrade ape-pi` before installing.
-
-[Download Codex 0.3.0](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.0/Ape-PI-Codex-0.3.0.zip) · [ZIP installation, providers and privacy](codex/README.md)
-
-Skill suggestions send search terms to skills.sh and repository names to GitHub. You can turn off automatic suggestions in Settings. Installing a skill requires confirmation.
 
 ## Claude Code guide
 
