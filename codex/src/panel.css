@@ -1,0 +1,71 @@
+/* The look of the row in Claude Code: neutral ground, dim clay rounded border, one white main button. Colours and type come from the app. */
+:root { --clay: #d97757; --clay-text: light-dark(#a8492b, #e08a6c); --clay-dim: color-mix(in srgb, var(--clay) 45%, transparent); --bad: light-dark(#b3261e, #ff8a80); --warn: light-dark(#8a5a00, #e8b455); --good: light-dark(#1f7a3a, #57c26e); --quiet: color-mix(in srgb, var(--foreground) 68%, var(--background)); }
+#app { display: flex; flex-direction: column; gap: 10px; max-width: 760px; margin: 0 auto; padding: 10px 12px 20px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.mark { width: 24px; height: 24px; }
+.end { margin-inline-start: auto; display: flex; gap: 2px; }
+.small { font-size: .9em; }
+.quiet { color: var(--quiet); }
+.clay { color: var(--clay-text); font-weight: 600; }
+.bad { color: var(--bad); }
+.warn { color: var(--warn); }
+.good { color: var(--good); }
+.box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--clay-dim); border-radius: 12px; overflow-wrap: anywhere; }
+.box.plain { border-color: var(--border); }
+.box.bright { border-color: var(--clay); }
+.said { white-space: pre-wrap; font-size: 1.05em; font-weight: 500; line-height: 1.55; }
+.skill { flex-direction: row; align-items: center; gap: 14px; }
+.skill > div:last-child { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.scout { flex: none; width: 104px; height: 88px; }
+.walk { width: 100%; aspect-ratio: 728 / 168; }
+label { display: inline-flex; align-items: center; gap: 6px; color: var(--quiet); }
+select { font: inherit; color: var(--foreground); background: var(--secondary); border: 1px solid var(--input); border-radius: 8px; min-height: 28px; padding: 0 6px; }
+textarea { box-sizing: border-box; width: 100%; min-height: 104px; resize: vertical; padding: 10px 12px; font: inherit; line-height: 1.5; color: var(--foreground); background: var(--card); border: 1px solid var(--input); border-radius: 12px; }
+textarea.said { min-height: 220px; }
+select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
+.btn { min-height: 30px; padding: 0 11px; }
+.btn-ghost { color: var(--quiet); }
+@media (max-width: 460px) { .skill { align-items: flex-start; } .scout { width: 72px; height: 61px; } }
+#app:focus { outline: none; }
+.end, label { flex-wrap: wrap; max-width: 100%; }
+select, input[type=text], textarea.search { min-width: 0; max-width: 100%; box-sizing: border-box; }
+input[type=text], textarea.search { font: inherit; padding: 6px 8px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); color: var(--foreground); }
+
+/* Fit the desktop side panel first. Keep the native controls and theme. */
+header, .choices, .finder { display: grid; gap: 8px; min-width: 0; }
+.top { justify-content: space-between; gap: 2px; }
+.top .btn { padding-inline: 6px; }
+.choices { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; }
+.choices label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.choices select { width: 100%; }
+.improve { justify-content: space-between; }
+.finder { margin-top: 10px; }
+.lookup { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.match:empty { display: none; }
+.actions { gap: 6px; }
+.actions .btn { flex: 1 1 auto; }
+@media (max-width: 400px) {
+  .skill { display: block; }
+  .skill .scout { float: right; margin: 0 0 6px 8px; }
+  .skill > div:last-child { display: block; }
+  .skill > div:last-child > * + * { margin-top: 6px; }
+  .skill .line { clear: both; }
+}
+@media (max-width: 275px) {
+  .top .btn { padding-inline: 4px; }
+  .choices { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .choices label { grid-template-columns: auto minmax(0,1fr); }
+}
+.pager { justify-content: space-between; gap: 4px; }
+.pager .btn { padding-inline: 8px; }
+.skill .line { gap: 6px; }
+.skill a.btn { display: inline-flex; align-items: center; }
+.terms:empty, .restore[hidden] { display: none; }
+.restore { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+textarea.search { field-sizing: content; min-height: 34px; max-height: 112px; resize: none; }
+.lookup { align-items: start; }
+.lookup button { min-height: 34px; }
+.finder { gap: 6px; margin-top: 6px; }

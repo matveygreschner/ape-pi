@@ -1,0 +1,9 @@
+// Type-only boundary for the shared hooks. Claude's runtime is never loaded.
+declare module 'claude-code' {
+  export type SessionMessage = { role: string; text?: string }
+  export interface EngineInterface {
+    http: { fetch(url: string, options: { timeoutMs: number }): Promise<{ ok: boolean; status: number; text: string }> }
+    model: { complete(request: { model: string; system: string; prompt: string; maxTokens: number; timeoutMs: number }): Promise<{ isAnswered: true; text: string } | { isAnswered: false; reason: string }> }
+    process: { run(args: string[], options: { cwd: string; env: Record<string, string>; timeoutMs: number }): Promise<{ exitCode: number; stdout: string }> }
+  }
+}

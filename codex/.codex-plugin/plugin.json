@@ -1,0 +1,22 @@
+{
+  "name": "ape-pi",
+  "version": "0.3.0",
+  "description": "Review a rewrite before handing it to the current chat.",
+  "author": { "name": "Matvey Greschner", "url": "https://github.com/matveygreschner" },
+  "homepage": "https://github.com/matveygreschner/ape-pi/tree/main/codex",
+  "license": "AGPL-3.0-only",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Ape-PI",
+    "shortDescription": "See your prompt rewritten before you send it",
+    "longDescription": "Type a rough prompt in the Ape-PI panel. It comes back as a fuller one, and you choose: send it, edit it, push it further, send your original or discard it. It can also find a skill that fits the job.",
+    "developerName": "Matvey Greschner",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/logo-light.svg",
+    "logoDark": "./assets/logo-dark.svg",
+    "brandColor": "#D97757"
+  }
+}

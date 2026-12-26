@@ -3,8 +3,8 @@
   "plugins": [
     {
       "name": "ape-pi",
-      "source": { "source": "local", "path": "./" },
-      "policy": { "installation": "NOT_AVAILABLE" },
+      "source": { "source": "local", "path": "./codex/release/plugins/ape-pi" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Productivity"
     }
   ]

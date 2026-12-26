@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+backup/
+
+screenshots/
+.DS_Store
+.env*
+research/openai-panel.md
+research/skill-finders.md

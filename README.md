@@ -7,14 +7,17 @@
 
 <h1 align="center">Ape-PI</h1>
 
-<p align="center"><b>See your prompt rewritten before Claude gets it.</b><br>A Claude Code plugin. Claude rewrites it, or an AI you pick. You are the API.</p>
+<p align="center"><b>Review a better prompt before you send it.</b><br>
+<a href="#install">Claude Code 0.7.3</a> · <a href="#codex">Codex 0.3.0</a> · <a href="https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.0/Ape-PI-Codex-0.3.0.zip">Download Codex ZIP</a></p>
 
 <p align="center">
-  <img alt="Version 0.7.3" src="https://img.shields.io/badge/version-0.7.3-1d1d1f">
+  <img alt="Version 0.7.3" src="https://img.shields.io/badge/Claude-0.7.3-1d1d1f">
   <img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1d1d1f">
   <img alt="20 AIs" src="https://img.shields.io/badge/AIs-20-1d1d1f">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1d1d1f">
 </p>
+
+## Claude Code
 
 People already paste a rough prompt into another AI, ask it to rewrite it, and copy the result into Claude. Ape-PI does that inside Claude Code in one step, and you approve the rewrite before Claude sees it.
 
@@ -45,21 +48,26 @@ It works straight away: a row appears above the prompt box, set to **Claude**. T
   <br><sub>A picture of the row, drawn from version 0.7.0. The prompt and rewrite are made-up sample text.</sub>
 </p>
 
-## In Codex: not yet
+## Codex
 
-Ape-PI does not work in OpenAI's Codex yet. It is being ported, and these are the problems so far:
+Ape-PI opens in the Codex desktop sidebar. Improve a prompt, edit the result, then send it to your chat. You can also use **Find a skill** without a draft. Try “find me a skill that helps write better”.
 
-- Codex gives a plugin no place of its own in the app, so the row floats in a separate window.
-- The row is Mac only.
-- It cannot always tell which chat you are looking at.
+Install with a current Codex CLI and Node.js 22 or newer. Run these commands in a terminal.
 
-Any help is really appreciated: [open an issue](https://github.com/matveygreschner/ape-pi/issues).
+```sh
+codex plugin marketplace add matveygreschner/ape-pi
+codex plugin add ape-pi@ape-pi
+```
 
-If you added Ape-PI to Codex from version 0.7.0 or 0.7.1, take it out with `codex plugin remove ape-pi@ape-pi`.
+Reopen Codex and ask it to open the Ape-PI panel. If you already added this marketplace, run `codex plugin marketplace upgrade ape-pi` before installing.
 
-This is about using Ape-PI inside Codex. In Claude Code you can still pick Codex as the AI that rewrites your prompt.
+[Download Codex 0.3.0](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.0/Ape-PI-Codex-0.3.0.zip) · [ZIP installation, providers and privacy](codex/README.md)
 
-## Connecting another AI
+Skill suggestions send search terms to skills.sh and repository names to GitHub. You can turn off automatic suggestions in Settings. Installing a skill requires confirmation.
+
+## Claude Code guide
+
+### Connecting another AI
 
 Pick one in the row's dropdown. If it is not connected, the row shows a **Connect** button and the steps; until it is connected, your prompts go to Claude as typed. A paste that does not look like one key is refused before anything is sent: a key is one line of 8 to 400 characters with no spaces, made of letters, digits and the marks `. _ ~ + / = : -`. A pasted key is tested with one real call. A key the service refuses is not saved, and the row says why so you can try again. Any other key is saved and the row says **connected**; if the test call failed for another reason (no credit, a model that moved), a notice says so.
 

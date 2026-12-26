@@ -1,0 +1,20 @@
+{
+  "name": "ape-pi-panel",
+  "interface": {
+    "displayName": "Ape-PI"
+  },
+  "plugins": [
+    {
+      "name": "ape-pi",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ape-pi"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "ape-pi": {
+      "command": "node",
+      "args": [
+        "./dist/server.js"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "APE_PI_CLAUDE_API_KEY",
+        "APE_PI_OPENROUTER_API_KEY",
+        "APE_PI_GEMINI_API_KEY",
+        "APE_PI_CHATGPT_API_KEY",
+        "APE_PI_GROK_API_KEY",
+        "APE_PI_MISTRAL_API_KEY",
+        "APE_PI_DEEPSEEK_API_KEY",
+        "APE_PI_GROQ_API_KEY",
+        "APE_PI_CEREBRAS_API_KEY",
+        "APE_PI_TOGETHER_API_KEY",
+        "APE_PI_FIREWORKS_API_KEY",
+        "APE_PI_HUGGINGFACE_API_KEY",
+        "APE_PI_KIMI_API_KEY",
+        "APE_PI_COHERE_API_KEY",
+        "APE_PI_SAMBANOVA_API_KEY",
+        "APE_PI_ZAI_API_KEY",
+        "APE_PI_ENABLE_KILO"
+      ]
+    }
+  }
+}
