@@ -7167,8 +7167,8 @@ test('the same words from the row in two sessions are two prompts: the guard aga
 // skills.sh, the audits, GitHub and Claude's small model, as the skill search meets them. The rewriter is ChatGPT, so model.complete is only ever the search.
 const auditPage = (path: string, ...said: string[]) =>
   said.map((word, i) => `<a class="block" href="/${path}/security/${['agent-trust-hub', 'socket', 'snyk'][i]}"><div><span>Auditor</span><span class="text-xs font-mono uppercase px-2">${word}</span></div></a>`).join('')
-const skillWorld = (on: Parameters<typeof engine>[0], o: { words?: string; pick?: string; risk?: string; stars?: number; installs?: number; has?: string[]; front?: string; exit?: number; audits?: string[]; page?: string; more?: { stars: number }; long?: boolean; junk?: number; wait?: Promise<unknown>; push?: () => Promise<unknown>; better?: string; model?: (p: string) => unknown; net?: (u: string) => unknown } = {}) => {
-  const seen = { urls: [] as string[], small: [] as string[], runs: [] as string[][] }
+const skillWorld = (on: Parameters<typeof engine>[0], o: { words?: string; pick?: string; risk?: string; stars?: number; installs?: number; has?: string[]; front?: string; exit?: number; stderr?: string; timeout?: boolean; save?: number; audits?: string[]; page?: string; more?: { stars: number }; long?: boolean; junk?: number; wait?: Promise<unknown>; push?: () => Promise<unknown>; better?: string; model?: (p: string) => unknown; net?: (u: string) => unknown } = {}) => {
+  const seen = { urls: [] as string[], small: [] as string[], runs: [] as string[][], stdin: [] as string[] }
   const body = (value: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(value) } })
   let rewrites = 0
   on('command.list', () => ({ value: (o.has ?? ['help']).map(name => ({ name, description: '', source: 'user' })) }) as never)
@@ -7201,7 +7201,10 @@ const skillWorld = (on: Parameters<typeof engine>[0], o: { words?: string; pick?
   on('process.run', async (_, e) => {
     seen.runs.push([...e.argv])
     await o.wait
-    return { value: { exitCode: o.exit ?? 0, stdout: o.exit ? '' : '/home/x/.claude/skills/pdf/SKILL.md', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    if (o.timeout && e.init?.stdin === undefined) throw new Error('process.run timed out')
+    const exitCode = (e.init?.stdin === undefined ? o.exit : o.save ?? o.exit) ?? 0
+    if (e.init?.stdin !== undefined) seen.stdin.push(e.init.stdin)
+    return { value: { exitCode, stdout: exitCode ? '' : '/home/x/.claude/skills/pdf/SKILL.md', stderr: e.init?.stdin === undefined ? o.stderr ?? '' : '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   return seen
 }
@@ -7228,8 +7231,102 @@ test('a skill that fits is offered above the rewrite, and Get skill downloads it
   // The installer keeps its record of installs in the home folder unless it is told otherwise.
   expect(seen.runs[0]?.[2]).toContain('XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx')
   expect(await ui.find({ type: 'Text', text: /pdf skill is installed/ })).toBeDefined()
+  expect(toasts).toEqual([])
   await ui.press({ key: 'send' })
   expect(entered).toEqual(['Better prompt\n\nUse the pdf skill for this. Its instructions are in /home/x/.claude/skills/pdf/SKILL.md.'])
+  await ui.unmount()
+})
+
+for (const [why, failure] of [
+  ['exits 73 without reporting a missing skill', { exit: 73, stderr: 'Could not clone repository' }],
+  ['times out', { timeout: true }],
+] as const)
+  test('Get skill leaves the download for a retry when the installer ' + why, { options: {} }, async ($, on) => {
+    engine(on, 'chatgpt', { chatgpt: 'k' })
+    const seen = skillWorld(on, { ...failure, save: 0 })
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'getskill' })
+    await settle()
+    // Only the original lookup for the description, no second download or save.
+    expect([seen.runs.length, seen.urls.filter(u => u.includes('/api/download/')).length, seen.stdin.length]).toEqual([1, 1, 0])
+    expect(await ui.find({ type: 'Text', text: /The download did not finish\. Try again\./ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeDefined()
+    expect(toasts).toEqual([])
+    await ui.unmount()
+  })
+
+for (const [exit, why, stderr] of [
+  [73, 'the repository no longer has it', '✗  \x1b[31mNo matching skills found for: pdf\x1b[0m\nAvailable skills: forms'],
+  [72, 'npx is missing', ''],
+] as const)
+  test(`Get skill uses the copy on skills.sh when ${why}`, { options: {} }, async ($, on) => {
+    const entered = engine(on, 'chatgpt', { chatgpt: 'k' })
+    const seen = skillWorld(on, { exit, stderr, save: 0 })
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'getskill' })
+    await settle()
+    expect(seen.urls.filter(u => u.endsWith('/api/download/maple/skills/pdf')).length).toBe(2)
+    expect(seen.runs.length).toBe(2)
+    expect(seen.stdin[0]).toContain('Fills in')
+    expect(seen.runs[1]?.[2]).not.toContain('Fills in')
+    expect(await ui.find({ type: 'Text', text: /pdf skill is installed/ })).toBeDefined()
+    expect(toasts).toEqual(['Only the text files for pdf were saved from skills.sh. Fonts or images may be missing.'])
+    await ui.press({ key: 'send' })
+    expect(entered).toEqual(['Better prompt\n\nUse the pdf skill for this. Its instructions are in /home/x/.claude/skills/pdf/SKILL.md.'])
+    await ui.unmount()
+  })
+
+const pdfFile = { path: 'SKILL.md', contents: '---\nname: pdf\n---' }
+for (const [why, files] of [
+  ['a path outside the skill', [pdfFile, { path: 'docs/../../other', contents: 'bad' }]],
+  ['a different name', [{ path: 'SKILL.md', contents: '---\nname: other\n---' }]],
+  ['two copies of SKILL.md', [pdfFile, pdfFile]],
+  ['no SKILL.md', []],
+] as const)
+  test(`Get skill refuses the copy from skills.sh with ${why}`, { options: {} }, async ($, on) => {
+    engine(on, 'chatgpt', { chatgpt: 'k' })
+    let getting = false
+    const seen = skillWorld(on, { exit: 73, stderr: 'No matching skills found for: pdf', save: 0, net: u => getting && u.includes('/api/download/') ? ok({ files }) : undefined })
+    await $.session.start(START)
+    await $.prompt.submit(typed(FORM))
+    await settle()
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    getting = true
+    await ui.press({ key: 'getskill' })
+    await settle()
+    expect(seen.runs.length).toBe(1)
+    expect(await ui.find({ type: 'Text', text: /copy on skills.sh did not pass/ })).toBeDefined()
+    expect(toasts).toEqual([])
+    expect(await ui.find({ type: 'Button', key: 'getskill' })).toBeDefined()
+    await ui.unmount()
+  })
+
+test('a skill already there stops either download without replacing it', { options: {} }, async ($, on) => {
+  engine(on, 'chatgpt', { chatgpt: 'k' })
+  const world = { exit: 71, save: 71, stderr: 'No matching skills found for: pdf' }
+  const seen = skillWorld(on, world)
+  await $.session.start(START)
+  await $.prompt.submit(typed(FORM))
+  await settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(seen.runs.length).toBe(1)
+  expect(seen.urls.filter(u => u.includes('/api/download/')).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /already have a skill/ })).toBeDefined()
+  // Another install finishes while this one gets the site's copy.
+  world.exit = 73
+  await ui.press({ key: 'getskill' })
+  await settle()
+  expect(seen.runs.length).toBe(3)
+  expect(await ui.find({ type: 'Text', text: /already have a skill/ })).toBeDefined()
+  expect(toasts).toEqual([])
   await ui.unmount()
 })
 

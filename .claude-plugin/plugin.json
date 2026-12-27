@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Ape-PI: Claude, or another AI you pick, rewrites your prompt into a fuller ask. You approve it, and it goes to Claude.",
   "types": "./types/index.d.ts",
   "userConfig": {

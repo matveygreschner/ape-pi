@@ -11,7 +11,7 @@
 <a href="#claude-code">Get it for Claude Code</a> · <a href="#codex">Get it for ChatGPT and Codex</a></p>
 
 <p align="center">
-  <img alt="Claude Code version 0.7.3" src="https://img.shields.io/badge/Claude%20Code-0.7.3-1d1d1f">
+  <img alt="Claude Code version 0.7.4" src="https://img.shields.io/badge/Claude%20Code-0.7.4-1d1d1f">
   <img alt="ChatGPT and Codex version 0.3.0" src="https://img.shields.io/badge/ChatGPT%20%2B%20Codex-0.3.0-1d1d1f">
   <img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1d1d1f">
 </p>
@@ -197,7 +197,7 @@ What comes back is treated as untrusted text. Characters you cannot see, which c
 
 In Claude Code, when a prompt asks for work in a tool, service, framework, file format or craft, one line may appear above the rewrite a few seconds later with a skill from [skills.sh](https://skills.sh), the registry behind Vercel's `npx skills`. Questions, chat and small fixes get none. **Find a skill** in the top bar looks again when you press it, and says so when nothing fits.
 
-- **Get skill** downloads it to your own skills folder, so it works in every project, and adds a line to the rewrite that tells Claude to use it. You see that line before you send. It needs Node.js.
+- **Get skill** downloads it to your own skills folder, so it works in every project, and adds a line to the rewrite that tells Claude to use it. You see that line before you send. If Node.js is missing, or the skill is no longer in its author's repository, Ape-PI saves only the text files from skills.sh, so fonts or images may be missing.
 - **Read it first** opens the skill's page.
 - **Not this one** hides it and never offers that name again.
 
@@ -313,3 +313,4 @@ One line per version, 15 to 24 December 2026. 0.4.0 was the first public release
 | 0.7.1 | 23 Dec 2026 | More work on the Codex version, which does not work yet. In Claude Code, **Push further** with Claude picked now uses Claude Opus 5.6. A skill from skills.sh is offered when one fits the prompt. A tidier row, more key shapes recognised, and a new proprietary license. [License and name](#license-and-name) says which older versions were MIT. |
 | 0.7.2 | 23 Dec 2026 | New license: GNU AGPL version 3. The name and logo are not part of it. The unfinished Codex version is no longer included. Nothing changes in Claude Code. |
 | 0.7.3 | 24 Dec 2026 | **Get skill** fixes. If Claude refuses a send while a skill is downloading, your rewrite now keeps the line that uses it. A prompt that goes without that line now says so, once, and no longer claims it had already gone when it had not. This page is also corrected on which older versions were MIT and on skills with "Send without asking" on. |
+| 0.7.4 | 27 Dec 2026 | **Get skill** now works for skills whose authors have removed or renamed them in their repository, and on a computer without Node.js. It then saves the audited text files from skills.sh and says that fonts or images may be missing. |

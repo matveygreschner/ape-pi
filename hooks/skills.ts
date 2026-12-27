@@ -62,12 +62,19 @@ async function auditOf($: EngineInterface, source: string, name: string) {
   return /\/security\/([\w-]+)"/.exec(warned[0] ?? '')?.[1] ?? ''
 }
 
+type SkillFile = { path: string; contents: string }
+function frontOf(text: string, name: string) {
+  const [before, front, body] = text.split(/^---[ \t]*\r?$/m, 3)
+  if (before !== '' || !front || body === undefined) return ''
+  const names = front.match(/^["']?name["']?[ \t]*:.*$/gm) ?? []
+  return names.length === 1 && /^name:[ \t]*(["']?)([\w-]+)\1[ \t]*$/.exec(names[0]!)?.[2] === name ? front : ''
+}
+
 /** What the skill says it is for, from its own SKILL.md. Nothing when its name there is not the one the installer will use. */
 async function aboutOf($: EngineInterface, source: string, name: string) {
   const { files } = await get($, `${SITE}/api/download/${source}/${name}`)
-  const text = (files as { path: string; contents: string }[]).find(f => f.path === 'SKILL.md')?.contents ?? ''
-  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''
-  if (/^name:\s*["']?([^"'\r\n]*?)["']?\s*$/m.exec(front)?.[1] !== name) return ''
+  const text = (files as SkillFile[]).find(f => f.path === 'SKILL.md')?.contents ?? ''
+  const front = frontOf(text, name)
   // The value can run on over indented lines.
   const about = /^description:[ \t]*(?:[>|][+-]?[ \t]*)?((?:.*)(?:\r?\n[ \t]+.*)*)/m.exec(front)?.[1] ?? ''
   return clip(clean(about.replace(/\s+/g, ' ')).replace(/^["']|["']$/g, ''), 300)
@@ -133,6 +140,25 @@ async function choose($: EngineInterface, prompt: string, fit: readonly Found[])
   return undefined
 }
 
+const MIB = 1024 * 1024
+function checkFiles(files: unknown, name: string): files is SkillFile[] {
+  if (!Array.isArray(files) || files.length > 500) return false
+  const paths = new Set<string>()
+  const encoder = new TextEncoder()
+  let total = 0
+  for (const file of files) {
+    if (typeof file?.path !== 'string' || typeof file.contents !== 'string') return false
+    const { path, contents }: SkillFile = file
+    if (path.length > 255 || path.split('/').some(part => !/^[\w.-]+$/.test(part) || part === '.' || part === '..')) return false
+    if (paths.has(path.toLowerCase()) || contents.length > MIB || contents.includes('\0')) return false
+    paths.add(path.toLowerCase())
+    const bytes = encoder.encode(contents).length
+    total += bytes
+    if (bytes > MIB || total > 5 * MIB) return false
+  }
+  return !!frontOf(files.find(f => f.path === 'SKILL.md')?.contents ?? '', name)
+}
+
 // An app started from the Dock may not have the folder npx is in. A skill of the same name that is already there is never written over.
 // The download lands in a folder of its own and moves in whole, so one that is cut off leaves no half skill behind.
 // The installer's record of installs goes there too (XDG_STATE_HOME), not to ~/.agents.
@@ -140,25 +166,56 @@ const INSTALL = `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
 c="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 d="$c/skills/$2"
 [ -e "$d" ] || [ -L "$d" ] && exit 71
-command -v npx >/dev/null || exit 72
+[ -z "$1" ] || command -v npx >/dev/null || exit 72
 mkdir -p "$c/skills" && t=$(mktemp -d "$c/.ape-pi-skill.XXXXXX") || exit 73
 trap 'rm -rf "$t"' EXIT
 trap 'exit 73' HUP INT TERM
-XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx -y ${INSTALLER} add "$1" --skill "$2" --agent claude-code -g -y </dev/null >&2 || exit 73
-[ -f "$t/skills/$2/SKILL.md" ] || exit 73
-[ -e "$d" ] && exit 71
-mv "$t/skills/$2" "$d" && printf %s "$d/SKILL.md"`
-const WHY: Record<number, string> = { 71: 'You already have a skill with that name, so nothing was changed.', 72: 'This needs Node.js, which was not found.' }
+p="$t/skills/$2"
+if [ -n "$1" ]; then
+  XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx -y ${INSTALLER} add "$1" --skill "$2" --agent claude-code -g -y </dev/null >&2 || exit 73
+else
+  shift 2
+  for path do
+    file="$p/$path"
+    IFS= read -r text || exit 73
+    mkdir -p "\${file%/*}" && printf '%b' "$text" > "$file" || exit 73
+  done
+fi
+[ -f "$p/SKILL.md" ] || exit 73
+[ -e "$d" ] || [ -L "$d" ] && exit 71
+# If another install wins, mv -n leaves our copy behind.
+mv -n "$p" "$c/skills/" || exit 73
+[ -e "$p" ] && exit 71
+printf %s "$d/SKILL.md"`
+const EXISTS = 'You already have a skill with that name, so nothing was changed.'
 
 /** Installs `s` for every project on this computer. Answers where it is, or throws one sentence that says why not. */
 export async function installSkill($: EngineInterface, s: Skill) {
   // The audit can have changed since the row was drawn. A warning the row did not show stops the download.
   const warning = await auditOf($, s.source, s.name).catch(() => undefined)
   if (warning === undefined || (warning && warning !== s.warning)) throw new Error('Its safety check no longer passes or could not be read, so nothing was downloaded.')
-  const done = await $.process.run(['/bin/sh', '-c', INSTALL, 'sh', s.source, s.name], { cwd: '/', env: { DISABLE_TELEMETRY: '1' }, timeoutMs: 120_000 })
-    .catch(() => ({ exitCode: 73, stdout: '' }))
-  if (done.exitCode !== 0 || !done.stdout) throw new Error(WHY[done.exitCode] ?? 'The download did not finish. Try again.')
-  return done.stdout
+  const run = async (args: string[], stdin?: string) => {
+    const done = await $.process.run(['/bin/sh', '-c', INSTALL, 'sh', ...args], { cwd: '/', env: { DISABLE_TELEMETRY: '1' }, timeoutMs: 120_000, stdin })
+      .catch(() => undefined)
+    if (done?.exitCode === 71) throw new Error(EXISTS)
+    return done
+  }
+  const installed = await run([s.source, s.name])
+  if (installed?.exitCode === 0 && installed.stdout) return installed.stdout
+  // INSTALL sends both npx streams to stderr. Match the words inside any colour codes.
+  // A temporary failure must leave room for a retry with the repository's fonts and images.
+  const missing = installed?.exitCode === 73 && installed.stderr.includes('No matching skills found')
+  if (installed?.exitCode !== 72 && !missing) throw new Error('The download did not finish. Try again.')
+  const copy = await get($, `${SITE}/api/download/${s.source}/${s.name}`).catch(() => undefined)
+  if (!copy) throw new Error('Neither the installer nor skills.sh could deliver the skill. Try again.')
+  const files: unknown = copy.files
+  if (!checkFiles(files, s.name)) throw new Error('The copy on skills.sh did not pass the file checks.')
+  // One line per path. Escape backslashes first so printf only restores our own line breaks.
+  const stdin = files.map(f => f.contents.replace(/\\/g, '\\\\').replace(/\n/g, '\\n') + '\n').join('')
+  const saved = await run(['', s.name, ...files.map(f => f.path)], stdin)
+  if (saved?.exitCode !== 0 || !saved.stdout) throw new Error('The download did not finish. Try again.')
+  $.ui.toast(`Only the text files for ${s.name} were saved from skills.sh. Fonts or images may be missing.`)
+  return saved.stdout
 }
 export const skillPage = (s: Skill) => `${SITE}/${s.source}/${s.name}`
 export const warningPage = (s: Skill) => `${skillPage(s)}/security/${s.warning}`
