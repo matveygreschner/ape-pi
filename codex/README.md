@@ -1,10 +1,10 @@
 # Ape-PI for ChatGPT and Codex desktop
 
-Codex desktop plugin 0.3.0. Requires Node 22+ on PATH. The installed desktop copy and this project can be on different versions.
+Codex desktop plugin 0.3.1. Requires Node 22+ on PATH. The installed desktop copy and this project can be on different versions.
 
 ## Install
 
-Use the [main repository instructions](../README.md#codex) or extract the [Codex ZIP](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.0/Ape-PI-Codex-0.3.0.zip) to a permanent folder. For the ZIP, open a terminal in the extracted folder containing `plugins` and the hidden `.agents` directory. Run these commands, then quit and reopen the ChatGPT app. If `codex` is not found, the main instructions have a line that fixes that.
+Use the [main repository instructions](../README.md#codex) or extract the [Codex ZIP](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.1/Ape-PI-Codex-0.3.1.zip) to a permanent folder. For the ZIP, open a terminal in the extracted folder containing `plugins` and the hidden `.agents` directory. Run these commands, then quit and reopen the ChatGPT app. If `codex` is not found, the main instructions have a line that fixes that.
 
 ```sh
 codex plugin marketplace add "$PWD"

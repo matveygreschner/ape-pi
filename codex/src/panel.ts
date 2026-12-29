@@ -295,6 +295,9 @@ async function lookForSkill() {
   }
   draw()
 }
+function savedFiles(name: string) {
+  return `Only the text files for ${name} were saved from skills.sh. Fonts or images may be missing.`
+}
 async function getSkill(skill: Found) {
   const mine = huntJob
   const on = draft
@@ -310,7 +313,7 @@ async function getSkill(skill: Found) {
       draw()
       return
     }
-    if (huntJob !== mine || !on) return tell(`The ${skill.name} skill is installed, but its line is not in your prompt, so ask Codex to use it.`)
+    if (huntJob !== mine || !on) return tell(`The ${skill.name} skill is installed, but its line is not in your prompt, so ask Codex to use it. ${savedFiles(skill.name)}`)
     on.use = got!.use
     on.answer = `${on.answer.trimEnd()}\n\n${got!.use}`
     hunt = { state: 'had', skill }
@@ -431,6 +434,7 @@ function skillCard(h: Hunt) {
 
   return box(FOUND, 'A Neanderthal cheering: a skill was found', 'bright',
     h.state === 'had' ? text('', `The ${k.name} skill is installed for Codex.`) : text('clay', k.name),
+    h.state === 'had' && text('quiet small', savedFiles(k.name)),
     h.state !== 'had' && k.partial && text('quiet small', 'Partial match'),
     h.state !== 'had' && text('', k.about.length > 115 ? k.about.slice(0, 116).replace(/\s+\S*$/, '') + '…' : k.about),
     h.state !== 'had' && text('quiet small', `${k.source} · ${k.installs.toLocaleString('en-US')} installs · ${k.stars?.toLocaleString('en-US')} stars${k.warning ? '' : ' · No audit warnings'}`),
@@ -499,7 +503,7 @@ function draw() {
   const live = document.getElementById('live')!
   const searchStatus = searchError || (hunt?.state === 'offered' ? `Skill found: ${hunt.skill.name}.` :
     hunt?.state === 'none' ? 'No skill found.' : hunt?.state === 'failed' ? 'Search failed.' :
-    hunt?.state === 'looking' ? 'Searching skills.' : hunt?.state === 'had' ? 'Skill installed.' : '')
+    hunt?.state === 'looking' ? 'Searching skills.' : hunt?.state === 'had' ? `Skill installed. ${savedFiles(hunt.skill.name)}` : '')
   const spoken = work?.says ?? note?.text ?? draft?.error ?? (searchStatus || (draft ? 'Your rewrite is ready.' : failed?.error ?? ''))
   if (live.textContent !== spoken) live.textContent = spoken
   // A focused text box keeps its place when something else on the page changes.

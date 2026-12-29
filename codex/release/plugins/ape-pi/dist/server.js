@@ -37460,7 +37460,7 @@ function sweepReplies() {
 }
 
 // src/server.ts
-var PANEL = `ui://ape-pi/panel-${"0.3.0"}`;
+var PANEL = `ui://ape-pi/panel-${"0.3.1"}`;
 var jobs = /* @__PURE__ */ new Map();
 var offered = /* @__PURE__ */ new Map();
 var newId = () => randomBytes2(12).toString("hex");
@@ -37549,7 +37549,7 @@ async function state() {
 async function createServer() {
   const [html, ...svgs] = await Promise.all(["panel.html", "../assets/logo-light.svg", "../assets/logo-dark.svg"].map((f) => readFile(new URL(f, import.meta.url), "utf8")));
   const icons = svgs.map((svg, i) => ({ src: `data:image/svg+xml,${encodeURIComponent(svg)}`, mimeType: "image/svg+xml", sizes: ["any"], theme: i ? "dark" : "light" }));
-  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.0", icons });
+  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.1", icons });
   server.registerResource("panel", PANEL, { title: "Ape-PI", mimeType: "text/html;profile=mcp-app" }, (uri) => ({
     contents: [{
       uri: uri.href,

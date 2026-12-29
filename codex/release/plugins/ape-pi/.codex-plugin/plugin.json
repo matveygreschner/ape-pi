@@ -1,6 +1,6 @@
 {
   "name": "ape-pi",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Review a rewrite before handing it to the current chat.",
   "author": { "name": "Matvey Greschner", "url": "https://github.com/matveygreschner" },
   "homepage": "https://github.com/matveygreschner/ape-pi/tree/main/codex",

@@ -1,7 +1,7 @@
 // Presses the real buttons: the built panel in a headless Chrome, inside the stand-in app of dev/host.mjs.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -12,6 +12,7 @@ const skip = existsSync(CHROME) ? false : 'Chrome was not found'
 const started = []
 let url
 let run
+let home
 const line = (child, stream, pattern) => new Promise((done, fail) => {
   let all = ''
   child[stream].on('data', d => { all += d; const m = pattern.exec(all); if (m) done(m[0]) })
@@ -20,7 +21,7 @@ const line = (child, stream, pattern) => new Promise((done, fail) => {
 
 before(async () => {
   if (skip) return
-  const home = mkdtempSync(join(tmpdir(), 'ape-ui-'))
+  home = mkdtempSync(join(tmpdir(), 'ape-ui-'))
   const host = spawn('node', ['dev/host.mjs'], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, PORT: '0', APE_PI_CODEX: `${ROOT}dev/fake-codex.mjs`, FAKE_MS: '150', NODE_OPTIONS: `--import ${ROOT}test/net.mjs` } })
   const chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-first-run', '--use-mock-keychain', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-extensions', `--user-data-dir=${join(home, 'chrome')}`, '--remote-debugging-port=0', 'about:blank'])
   started.push(host, chrome)
@@ -160,8 +161,10 @@ test('explicitly turning suggestions off prevents automatic searches', {skip}, a
   `)
   assert.equal(result,true)
 })
+const saved = name => `Only the text files for ${name} were saved from skills.sh. Fonts or images may be missing.`
+
 test('manual search waits for public words, installed skill survives Push further', { skip }, async () => {
-  const [early, words, prompt] = await run(`
+  const [early, words, prompt, card, live, fits] = await run(`
     await improve()
     const early = calls.some(c => c.name === 'panel_find_skill' && c.arguments.words === 'stripe billing')
     type('stripe billing', 'textarea.search')
@@ -169,13 +172,80 @@ test('manual search waits for public words, installed skill survives Push furthe
     await press('Get skill')
     await press('Install for all projects')
     await until(() => text().includes('is installed'))
+    document.querySelector('iframe').style.width = '240px'
+    const box = P.querySelector('.finder .skill')
+    const card = box.innerText
+    const live = P.querySelector('#live').textContent
+    const fits = box.scrollWidth <= box.clientWidth && P.documentElement.scrollWidth <= 240
     await press('Push further')
     await until(() => button('Back to previous'))
-    return [early, calls.find(c => c.name === 'panel_find_skill' && c.arguments.words === 'stripe billing').arguments.words, P.querySelector('.said').textContent]
+    return [early, calls.find(c => c.name === 'panel_find_skill' && c.arguments.words === 'stripe billing').arguments.words, P.querySelector('.said').textContent, card, live, fits]
   `)
   assert.equal(early, false)
   assert.equal(words, 'stripe billing')
   assert.match(prompt, /Use the \$stripe-payments skill for this\.$/)
+  assert.ok(card.includes(saved('stripe-payments')), card)
+  assert.ok(live.includes(saved('stripe-payments')), live)
+  assert.ok(fits)
+})
+test('a skill saved after discard reports missing files in the note and live region', { skip }, async t => {
+  const installed = join(home, '.agents', 'skills', 'react-core')
+  assert.ok(!existsSync(installed))
+  t.after(() => rmSync(installed, { recursive: true, force: true }))
+  const name = 'w'.repeat(64)
+  const [note, live, noteFits, pageFits] = await run(`
+    await improve()
+    // Keep the real offer for installation, but exercise the longest unbroken display name.
+    const fetch = window.fetch
+    window.fetch = async (url, opts) => {
+      const response = await fetch(url, opts)
+      if (url !== '/call' || JSON.parse(opts.body).name !== 'panel_job') return response
+      const data = await response.json()
+      const result = data.structuredContent?.result
+      if (Array.isArray(result) && result[0]?.name === 'react-core') result[0].name = '${name}'
+      return Response.json(data)
+    }
+    type('react performance', 'textarea.search')
+    await press('Search')
+    await until(() => text().includes('${name}'))
+    await press('Get skill')
+    await press('Install for all projects')
+    await press('Discard')
+    // A new search replaces the finder while the install is still running.
+    type('writing clearly', 'textarea.search')
+    await press('Search')
+    const note = await until(() => P.querySelector('main > .good'))
+    document.querySelector('iframe').style.width = '240px'
+    const page = P.documentElement
+    return [note.innerText, P.querySelector('#live').textContent,
+      note.scrollWidth <= note.clientWidth, page.scrollWidth <= page.clientWidth]
+  `)
+  assert.ok(note.includes(saved(name)), note)
+  assert.ok(live.includes(saved(name)), live)
+  assert.ok(noteFits, 'The note overflows at 240px')
+  assert.ok(pageFits, 'The page overflows at 240px')
+})
+test('an expired offer shows no text-files notice before or after the failed install', { skip }, async () => {
+  const [before, after] = await run(`
+    const fetch = window.fetch
+    window.fetch = (url, opts) => {
+      if (url === '/call' && JSON.parse(opts.body).name === 'panel_get_skill') {
+        const call = JSON.parse(opts.body)
+        call.arguments.skill = 'expired'
+        opts.body = JSON.stringify(call)
+      }
+      return fetch(url, opts)
+    }
+    type('help me write better', 'textarea.search')
+    await press('Search')
+    await press('Get skill')
+    const messages = () => text() + P.querySelector('#live').textContent
+    const before = messages()
+    await press('Install for all projects')
+    await until(() => text().includes('That offer expired.'))
+    return [before, messages()]
+  `)
+  assert.doesNotMatch(before + after, /Only the text files|Fonts or images may be missing/)
 })
 test('the keyboard keeps its place when the panel redraws', { skip }, async () => {
   assert.equal(await run(`await press('Settings'); return P.activeElement.textContent`), 'Hide settings')

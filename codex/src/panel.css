@@ -12,6 +12,7 @@
 .bad { color: var(--bad); }
 .warn { color: var(--warn); }
 .good { color: var(--good); }
+#app > p { overflow-wrap: anywhere; }
 .box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--clay-dim); border-radius: 12px; overflow-wrap: anywhere; }
 .box.plain { border-color: var(--border); }
 .box.bright { border-color: var(--clay); }
