@@ -9,14 +9,14 @@ import { LOGO } from '@hooks/logo'
 import type { Found as Match } from './skills'
 import { DEFAULTS, PROVIDERS, type Provider } from './providers'
 import type { End, Saved, Settings } from './store'
-import { TARGETS } from './words'
+import { PROMPT_LIMIT, TARGETS } from './words'
 
 declare const VERSION: string
 type Found = Match & { offer: string }
 
-type State = Omit<Saved, 'refused'> & { available: Provider[]; codex: 'ok' | 'signed-out' | 'missing' }
+type State = Omit<Saved, 'refused'> & { damaged?: boolean; available: Provider[]; codex: 'ok' | 'signed-out' | 'missing' }
 type Rewrite = { kind: string; goal: string; answer: string; doubt: string; words: string }
-type Draft = Rewrite & { typed: string; base: string; by: string; secs: number; edited: boolean; target: Settings['target']; use?: string; error?: string; /** The rewrite a push started from, edits included. */ before?: Draft }
+type Draft = Rewrite & { typed: string; base: string; by: string; secs: number; edited: boolean; target: Settings['target']; /** The line of each skill installed for it. */ use?: string[]; error?: string; /** The rewrite a push started from, edits included. */ before?: Draft }
 type Hunt = { state: 'looking' | 'none' | 'failed'; skill?: undefined } | { state: 'offered' | 'confirm' | 'getting' | 'had'; skill: Found; error?: string }
 
 const app = new App({ name: 'ape-pi', version: VERSION }, {})
@@ -38,6 +38,9 @@ let automatic: { words: string; state: Hunt; results: Found[] } | undefined
 let autoJob = 0
 let searchError = ''
 let isEditing = false
+/** A model name being typed. A redraw keeps it, and leaving the box saves it. */
+let typedModel: string | undefined
+let isDrawing = false
 let open: '' | 'learning' | 'settings' = ''
 let note: { text: string; isBad?: boolean } | undefined
 let failed: { typed: string; push: boolean; before?: Draft; error: string } | undefined
@@ -52,10 +55,18 @@ async function call<T>(name: string, args: Record<string, unknown> = {}): Promis
 }
 /** What a job came to. `isOn` false means nobody waits for it any more. */
 async function finish<T>(id: string, isOn: () => boolean): Promise<T | undefined> {
+  let misses = 0
   for (let ms = 300; isOn(); ms = Math.min(ms * 1.3, 1500)) {
     await wait(ms)
     if (!isOn()) return undefined
-    const j = await call<{ state: string; result?: T; error?: string }>('panel_job', { id })
+    let j
+    try {
+      j = await call<{ state: string; result?: T; error?: string }>('panel_job', { id })
+      misses = 0
+    } catch (err) {
+      if (++misses > 3) throw err
+      continue
+    }
     if (j.state === 'done') return j.result
     if (j.state === 'failed') throw new Error(j.error)
   }
@@ -114,28 +125,44 @@ function set(change: Partial<Settings>) {
   Object.assign(s, change)
   note = undefined
   if (!('model' in change) || 'by' in change) draw()
+  // A model belongs to its rewriter, and another panel can have saved a different one since.
+  const sent = 'model' in change ? { by: s.by, ...change } : change
   saves = saves.then(async () => {
     try {
-      await call('panel_set', change)
+      await call('panel_set', sent)
     } catch {
       tell('Using these settings here. Could not save them for new panels.', true)
     }
   })
 }
 
-const post = (said: string, meta?: Record<string, unknown>) =>
-  app.sendMessage({ role: 'user', content: [{ type: 'text', text: said }], ...(meta ? { _meta: { 'openai/message': meta } } : {}) } as Parameters<App['sendMessage']>[0])
+const UNSURE = 'The chat did not confirm. Check whether your prompt is there before sending again.'
+async function post(said: string, meta?: Record<string, unknown>) {
+  try {
+    return await app.sendMessage({ role: 'user', content: [{ type: 'text', text: said }], ...(meta ? { _meta: { 'openai/message': meta } } : {}) } as Parameters<App['sendMessage']>[0])
+  } catch (err) {
+    if ((err as { code?: number })?.code === -32001 || /^(?:MCP error -?\d+: )?request timed out/i.test(why(err)))
+      throw new Error(UNSURE)
+    throw err
+  }
+}
 
 async function improve(typed: string, push = false) {
   if (!typed.trim() || work || !s) return
+  heard = undefined
   if (!available(s)) return tell('Choose an available rewriter first.', true)
   const before = push ? draft : undefined
   const { by, model, target, style, skills } = s
   const who = providerName(s)
-  const suffix = before?.use && before.answer.includes(before.use) ? before.use : undefined
-  const use = target === 'codex' ? suffix : undefined
-  const prompt = before?.edited ? (suffix ? before.answer.replace(suffix, '').trimEnd() : before.answer) : before?.base ?? typed
-  if (!prompt.trim()) return tell('Add some text to improve first.', true)
+  // A skill's line goes round the rewriter only while it stands as it was added. An edited one is the person's own words.
+  const said = before?.answer.split('\n') ?? []
+  const lines = before?.use?.filter(line => said.includes(line)) ?? []
+  const use = target === 'codex' ? lines : []
+  const prompt = before?.edited ? said.filter(line => !lines.includes(line)).join('\n').trimEnd() : before?.base ?? typed
+  const length = prompt.trim().length
+  if (!length) return tell('Add some text to improve first.', true)
+  const extra = length - PROMPT_LIMIT
+  if (extra > 0) return tell(`This prompt is too long. Remove ${extra} character${extra === 1 ? '' : 's'}.`, true)
   if (holdsKey(prompt)) {
     if (before) return tell('Remove the apparent key or token before improving this prompt.', true)
     failed = { typed, push, error: 'Remove the apparent key or token before improving this prompt.' }
@@ -155,13 +182,19 @@ async function improve(typed: string, push = false) {
     // Cancel was pressed before there was a job to stop.
     if (work !== mine) return void call('panel_cancel', { id })
     if (message && by !== 'chat') throw new Error('Unexpected chat request. Reopen the panel and try again.')
-    if (message && (await post(message)).isError) throw new Error('The chat did not take the message. It may be busy: try again when it has finished.')
+    if (message) {
+      // Unconfirmed is not refused: the chat may be writing the rewrite, so wait for it as usual.
+      const r = await post(message).catch(err => {
+        if (why(err) !== UNSURE) throw err
+      })
+      if (r?.isError) throw new Error('The chat did not take the message. It may be busy: try again when it has finished.')
+    }
     const r = await finish<Rewrite>(id, () => work === mine)
     if (work !== mine || !r) return
     if (push) countEnd('pushed', before?.kind)
     draft = { ...r, typed, base: prompt, target, by: who, use, secs: (Date.now() - from) / 1000, edited: false, ...(before ? { before } : {}) }
-    if (use && !draft.answer.includes(use)) draft.answer = `${draft.answer.trimEnd()}\n\n${use}`
-    if (!use && skills && s.skills) {
+    for (const line of use) if (!draft.answer.includes(line)) draft.answer = `${draft.answer.trimEnd()}\n\n${line}`
+    if (!use.length && skills && s.skills) {
       const words = topic(r.words) || topic(prompt)
       if (words) void suggest(words)
     }
@@ -265,6 +298,7 @@ function stopHunt() {
 async function lookForSkill() {
   if (hunt?.state === 'getting') return
   manual = true
+  heard = draft?.error ?? failed?.error
   searchError = ''
   const words = publicQuery(query)
   if (!parseLookup(words)) {
@@ -314,7 +348,7 @@ async function getSkill(skill: Found) {
       return
     }
     if (huntJob !== mine || !on) return tell(`The ${skill.name} skill is installed, but its line is not in your prompt, so ask Codex to use it. ${savedFiles(skill.name)}`)
-    on.use = got!.use
+    on.use = [...(on.use ?? []), got!.use]
     on.answer = `${on.answer.trimEnd()}\n\n${got!.use}`
     hunt = { state: 'had', skill }
   } catch (err) {
@@ -352,8 +386,16 @@ function learning(st: State) {
     kinds.length > 0 && text('quiet', `Also: ${sum('pushed')} pushed further, ${sum('failed')} failed, ${sum('cancelled')} cancelled.`),
     kinds.length > 0 && el('div', { className: 'line' }, button('Forget', async () => { Object.assign(st, await call('panel_count', { forget: true })); draw() }), el('span', { className: 'quiet' }, 'erases these counts and nothing else.')))
 }
+function saveModel(name: string) {
+  typedModel = undefined
+  set({ model: name.trim() })
+}
 function settings(st: State) {
-  const model = el('input', { type: 'text', ariaLabel: 'Model', value: st.model, placeholder: DEFAULTS[st.by] || 'First installed model', onchange: () => set({ model: model.value.trim() }) })
+  const model = el('input', { type: 'text', ariaLabel: 'Model', value: typedModel ?? st.model, placeholder: DEFAULTS[st.by] || 'First installed model',
+    oninput: () => { typedModel = model.value },
+    onchange: () => saveModel(model.value),
+    // A redraw takes the box away, which is not leaving it. After one, the browser no longer reports a change.
+    onblur: () => { if (!isDrawing && typedModel !== undefined) saveModel(model.value) } })
   const skills = el('input', { type: 'checkbox', checked: st.skills, onchange: () => void set({ skills: skills.checked }) })
 
   return el('section', { className: 'box plain small' },
@@ -498,20 +540,26 @@ function entry(st: State) {
   ]
 }
 
+// The error a skill search was started after: it has been read out, and the search is the news now.
+let heard: string | undefined
 function draw() {
   if (!s) return
   const live = document.getElementById('live')!
   const searchStatus = searchError || (hunt?.state === 'offered' ? `Skill found: ${hunt.skill.name}.` :
     hunt?.state === 'none' ? 'No skill found.' : hunt?.state === 'failed' ? 'Search failed.' :
     hunt?.state === 'looking' ? 'Searching skills.' : hunt?.state === 'had' ? `Skill installed. ${savedFiles(hunt.skill.name)}` : '')
-  const spoken = work?.says ?? note?.text ?? draft?.error ?? (searchStatus || (draft ? 'Your rewrite is ready.' : failed?.error ?? ''))
+  if (work) heard = undefined
+  const wrong = draft?.error ?? failed?.error
+  const spoken = work?.says ?? note?.text ?? (wrong && wrong !== heard ? wrong : undefined) ?? (searchStatus || (draft ? 'Your rewrite is ready.' : ''))
   if (live.textContent !== spoken) live.textContent = spoken
   // A focused text box keeps its place when something else on the page changes.
   const held = document.activeElement
   const was = held instanceof HTMLTextAreaElement ? held : undefined
-  const at = was && ([was.selectionStart, was.selectionEnd, was.ariaLabel] as const)
+  const at = was && ([was.selectionStart, was.selectionEnd, was.ariaLabel, was.selectionDirection] as const)
+  isDrawing = true
   root.replaceChildren(...[
     header(s),
+    s.damaged && !s.skills && text('warn small', 'Could not read your settings. Skill suggestions are off.'),
     (draft || failed) && !work && connect(s),
     open === 'learning' && learning(s),
     open === 'settings' && settings(s),
@@ -522,19 +570,23 @@ function draw() {
     note && text(note.isBad ? 'bad' : 'good', note.text),
     finder(),
   ].filter((c): c is HTMLElement => Boolean(c)))
+  isDrawing = false
   // So does a button or a list. One that is gone hands over to the page, so the next Tab starts from the top of the panel.
   if (held instanceof HTMLButtonElement || held instanceof HTMLSelectElement || held instanceof HTMLInputElement) {
     // Learning and Hide learning are one button. A list goes by its label.
     const nameOf = (e: Element) => ((e instanceof HTMLButtonElement ? e : e.parentElement)?.textContent ?? '').replace(/^Hide /, '').toLowerCase()
-    const same = [...root.querySelectorAll<HTMLElement>(held.localName)].find(e => nameOf(e) === nameOf(held))
+    // The finder and the rewrite each have a "Try again", and one of them can cost money.
+    const wasFinder = Boolean(held.closest('.finder'))
+    const same = [...root.querySelectorAll<HTMLElement>(held.localName)].find(e => nameOf(e) === nameOf(held) && Boolean(e.closest('.finder')) === wasFinder)
     if (held.closest('.lookup')) {
       root.querySelector<HTMLButtonElement>('.lookup button')?.focus({ preventScroll: true })
     } else (same ?? root).focus({ preventScroll: true })
+    if (held instanceof HTMLInputElement && held.type === 'text' && same instanceof HTMLInputElement) same.setSelectionRange(held.selectionStart, held.selectionEnd, held.selectionDirection ?? undefined)
   }
   const now = at && [...root.querySelectorAll('textarea')].find(a => a.ariaLabel === at[2])
   if (now) {
     now.focus()
-    now.setSelectionRange(at[0], at[1])
+    now.setSelectionRange(at[0], at[1], at[3])
   }
 }
 

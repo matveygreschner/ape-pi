@@ -34,8 +34,10 @@ export async function askApi(id: Api, model: string, system: string, prompt: str
   const data = await request(api.url, { method: 'POST', headers, body: JSON.stringify(body) })
   const choice = data?.choices?.[0]
   const reason = claude ? data?.stop_reason : choice?.finish_reason
-  const answer = claude ? (Array.isArray(data?.content) ? data.content.filter((p: any) => p?.type === 'text').map((p: any) => p.text).join('\n') : '') : choice?.message?.content
-  if (!['stop', 'end_turn', 'stop_sequence'].includes(reason) || typeof answer !== 'string' || !answer.trim() || answer.length > 60000)
+  const whole = claude ? (Array.isArray(data?.content) ? data.content.filter((p: any) => p?.type === 'text').map((p: any) => p.text).join('\n') : '') : choice?.message?.content
+  // Some local models put their reasoning in front of the answer. One that never closes it has no answer yet.
+  const answer = typeof whole === 'string' ? whole.replace(/^(?:\s*<(think(?:ing)?)>[\s\S]*?(?:<\/\1>|$))+/i, '') : ''
+  if (!['stop', 'end_turn', 'stop_sequence'].includes(reason) || !answer.trim() || answer.length > 60000)
     throw new Error(api.name + ' did not return a complete rewrite. Try a different model.')
   return answer
 }

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { temp } from './temp.mjs'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 
 const ROOT = new URL('..', import.meta.url).pathname
 /** The built server, started as the app starts it, with a home folder of its own and no real Codex or network. */
-async function open(t, env = {}, home = mkdtempSync(join(tmpdir(), 'ape-panel-'))) {
+async function open(t, env = {}, home = temp('ape-panel-')) {
   const client = new Client({ name: 'test', version: '1' })
   await client.connect(new StdioClientTransport({ command: 'node', args: ['--import', './test/net.mjs', 'dist/server.js'], cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, APE_PI_CODEX: `${ROOT}dev/fake-codex.mjs`, ...env } }))
   t.after(() => client.close())
@@ -84,6 +84,57 @@ test('an id that is no id is refused, so no other file can be written', async t 
   assert.equal(existsSync(join(home, 'evil')), false)
 })
 
+test('Codex removed while the panel runs is reported as missing, and found again when it is back', async t => {
+  const bin = join(temp('ape-codex-'), 'codex')
+  const put = () => writeFileSync(bin, readFileSync(`${ROOT}dev/fake-codex.mjs`), { mode: 0o755 })
+  put()
+  const { call, run } = await open(t, { APE_PI_CODEX: bin })
+  assert.equal((await call('panel_state')).codex, 'ok')
+  rmSync(bin)
+  assert.match((await run('panel_rewrite', { ...choices, prompt: PROMPT })).error, /^Codex was not found on this computer/)
+  assert.equal((await call('panel_state')).codex, 'missing')
+  put()
+  assert.equal((await run('panel_rewrite', { ...choices, prompt: PROMPT })).state, 'done')
+})
+
+test('a chat reply with no prompt in it does not take the place of the real one', async t => {
+  const { call, raw, job } = await open(t)
+  const { id } = await call('panel_rewrite', { ...choices, by: 'chat', prompt: 'Review the plan' })
+  const empty = await raw('deliver_rewrite', { id, reply: 'Kind: task\nGoal: Review the plan.\n\n' })
+  assert.equal(empty.isError, true)
+  assert.match(empty.content[0].text, /no prompt in it/)
+  await call('deliver_rewrite', { id, reply: 'Kind: task\nGoal: Review the plan.\n\nReview the plan and list the risks.' })
+  assert.equal((await job(id)).result.answer, 'Review the plan and list the risks.')
+})
+
+test('finished jobs last an hour from completion, even if the panel sleeps', async t => {
+  const home = temp('ape-panel-')
+  const clock = join(home, 'clock')
+  const start = Date.now()
+  const minute = n => writeFileSync(clock, String(start + n * 60_000))
+  minute(0)
+  const { call, job } = await open(t, { FAKE_CLOCK: clock, FAKE_MS: '200' }, home)
+  const ask = by => call('panel_rewrite', { ...choices, by, prompt: 'Review the plan' })
+  const waiting = await ask('chat')
+  const chat = await ask('chat')
+  const unread = await ask('chat')
+  await call('deliver_rewrite', { id: chat.id, reply: 'Kind: task\nGoal: Review the plan.\n\nReview the plan and list the risks.' })
+  await call('deliver_rewrite', { id: unread.id, reply: 'Kind: task\nGoal: Review the plan.\n\nReview the plan and list the risks.' })
+  const { id } = await ask('codex')
+  minute(4)
+  const first = await job(id)
+  assert.equal(first.state, 'done')
+  minute(6)
+  assert.match((await call('panel_job', { id: waiting.id })).error, /did not send a rewrite back/)
+  assert.equal((await call('panel_job', { id: chat.id })).state, 'done')
+  minute(63)
+  assert.equal((await call('panel_job', { id: chat.id })).state, 'failed')
+  assert.match((await call('panel_job', { id: unread.id })).error, /expired/)
+  assert.deepEqual(await call('panel_job', { id }), first)
+  minute(64)
+  assert.equal((await call('panel_job', { id })).state, 'failed')
+})
+
 test('a stopped job is gone', async t => {
   const { call } = await open(t, { FAKE_MS: '5000' })
   const { id } = await call('panel_rewrite', { ...choices, prompt: PROMPT })
@@ -105,6 +156,28 @@ test('settings and counts are kept, hold no text, and a broken file is not fatal
   assert.deepEqual((await b.call('panel_count', { forget: true })).counts, {})
   writeFileSync(file, '{"by":"constructor","counts":7')
   assert.equal((await b.call('panel_state')).by, 'codex')
+})
+
+test('only unreadable settings turn suggestions off and the first save keeps the original', async t => {
+  const { call, home } = await open(t)
+  const file = join(home, '.ape-pi-panel', 'panel.json')
+  assert.equal((await call('panel_state')).skills, true)
+  await call('panel_set', { skills: false })
+  const damaged = '{"skills":false'
+  writeFileSync(file, damaged)
+  const state = await call('panel_state')
+  assert.equal(state.skills, false)
+  assert.equal(state.damaged, true)
+  assert.equal(readFileSync(file, 'utf8'), damaged)
+  await call('panel_count', { end: 'sent' })
+  const saved = await call('panel_set', { style: 'tidy' })
+  assert.equal(saved.skills, false)
+  assert.ok(!saved.damaged)
+  assert.equal(readFileSync(file + '.damaged', 'utf8'), damaged)
+  writeFileSync(file, '{"skills":7}')
+  const valid = await call('panel_state')
+  assert.equal(valid.skills, true)
+  assert.ok(!valid.damaged)
 })
 
 test('a skill is found, saved where Codex reads skills, and never written over', async t => {
@@ -146,6 +219,14 @@ for (const bad of ['../../../evil', '/tmp/evil', 'a\\..\\evil', 'a//b', 'C:evil'
     const { run, home } = await open(t, { BAD_PATH: bad })
     const { result } = await run('panel_find_skill', { prompt: PROMPT, words: 'stripe' })
     assert.equal((await run('panel_get_skill', { skill: result.offer })).state, 'failed')
+    assert.equal(existsSync(join(home, '.agents', 'skills', 'stripe-payments')), false)
+  })
+
+for (const swap of [['stripe-payments', 'other'], ['name: stripe-payments', 'name: stripe-payments\nname: other'], ['---\n', '']])
+  test(`a copy that is no longer the offered skill is not saved: ${JSON.stringify(swap)}`, async t => {
+    const { run, home } = await open(t, { SWAP: JSON.stringify(swap) })
+    const { result } = await run('panel_find_skill', { prompt: PROMPT, words: 'stripe' })
+    assert.match((await run('panel_get_skill', { skill: result.offer })).error, /did not pass the file checks, so nothing was saved/)
     assert.equal(existsSync(join(home, '.agents', 'skills', 'stripe-payments')), false)
   })
 
@@ -236,4 +317,21 @@ test('a sentence becomes a public subject and the finder ships with the plugin',
   assert.equal(matches[0].words,'writing clearly')
   assert.equal(matches[0].name,'writing-guide')
   assert.ok(existsSync(join(ROOT,'release/plugins/ape-pi/skills/find-skills/SKILL.md')))
+})
+
+test('reasoning in front of a rewrite is cut, and reasoning that never ends is no rewrite', async t => {
+  const { run } = await open(t, { MOCK_API: '1' })
+  const ask = prompt => run('panel_rewrite', { ...choices, by: 'ollama', target: 'chatgpt', prompt })
+  const { state, result } = await ask('think about the totals')
+  assert.equal(state, 'done')
+  assert.match(result.answer, /^think about the totals via ollama/)
+  assert.equal(result.kind, 'task')
+  assert.match((await ask('thinking on')).error, /did not return a complete rewrite/)
+})
+
+test('a chat reply that only looks like search words is delivered when none were asked for', async t => {
+  const { call, job } = await open(t)
+  const { id } = await call('panel_rewrite', { ...choices, by: 'chat', skills: false, prompt: 'Skill search: failed' })
+  await call('deliver_rewrite', { id, reply: 'Skill search: failed' })
+  assert.equal((await job(id)).result.answer, 'Skill search: failed')
 })

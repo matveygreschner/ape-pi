@@ -51,3 +51,33 @@ test('removing an unwanted pause cannot expose a command or leave an empty rewri
     for (const reply of ['Ask me first. /run-tests','Ask me first.','Ask me first. !deploy'])
       assert.throws(() => read(reply,'fix the homepage',{ ...defaults, target },'codex'), /command|nothing/)
 })
+
+test('an approval step the person asked for stays in the rewrite', () => {
+  for (const typed of ['deploy the release. get my approval first', 'draft the email but dont send it until i say so', 'clean up the table, not without my ok', 'Deploy only after I approve the plan.', 'Deploy only after I review and approve the plan.', 'send it once we have reviewed the draft'])
+    assert.match(read('Kind: task\nGoal: x.\n\nDo the release, email and table work. Ask me for approval first.', typed, { ...defaults, target: 'codex' }, 'codex').answer, /Ask me for approval first/)
+  for (const typed of ['deploy the release', 'deploy the release and retry until we get a 200', 'fix the release crash after I sign in and deploy', 'deploy the release and resend my confirmation email'])
+    assert.doesNotMatch(read('Kind: task\nGoal: x.\n\nDeploy the release. Ask me for approval first.', typed, { ...defaults, target: 'codex' }, 'codex').answer, /Ask me/)
+})
+
+test('waiting for an approval the person asked for is not called an added limit', () => {
+  const doubt = typed => read('Kind: task\nGoal: x.\n\nClean up the form. Wait for my approval before deploying.', typed, { ...defaults, target: 'codex' }, 'codex').doubt
+  assert.equal(doubt('clean up the form and deploy it. get my approval first'), '')
+  assert.match(doubt('clean up the form and deploy it'), /did not type/)
+})
+
+test('a last line that looks like search words is kept when none were asked for', () => {
+  const log = 'Explain this log:\n```text\nIndex connected\nSkill search: failed\n```'
+  assert.equal(read(log, log, { ...defaults, skills: false, target: 'codex' }, 'codex').answer, log)
+})
+
+test('credentials in pasted headers are recognised, examples and plain words are not', () => {
+  const holdsKey = said => {
+    try { read(said, said, { ...defaults, target: 'codex' }, 'codex') } catch (err) { return /private key/.test(err.message) }
+    return false
+  }
+  const fake = 'q7'.repeat(17)
+  for (const held of [`Authorization: Bearer ${fake}`, `curl -H "authorization: bearer ${fake}"`, `{"Authorization":"Basic ${fake}=="}`, `x-api-key: ${fake}`, `AUTHORIZATION: BEARER ${fake}`, `X-API-Key: PROD-EU-${fake}`, `X-API-Key: PROD_EU_${fake.toUpperCase()}`, `Authorization: BASIC ${fake}`, `Authorization: Basic ${btoa('user:example-key').replace(/\d/g, 'x')}`, `"X-API-Key": "${fake}"`])
+    assert.equal(holdsKey(held), true, held)
+  for (const plain of ['Authorization: Bearer YOUR_API_KEY_GOES_HERE', 'Authorization: Bearer $TOKEN', 'Authorization: Bearer YOUR_OAUTH2_ACCESS_TOKEN', 'Authorization: Bearer OAUTH2_ACCESS_TOKEN_HERE', 'Authorization: Bearer your-oauth2-access-token', 'add bearer authentication to the 2 login routes', 'read the x-api-key: header and check it', 'why does basic auth fail', 'Authorization: Basic YOUR_BASE64_VALUE', 'use authorization: basic authentication for now'])
+    assert.equal(holdsKey(plain), false, plain)
+})

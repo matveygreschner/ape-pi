@@ -12,8 +12,8 @@ import { available, askApi } from './api'
 import { PROVIDERS, type Provider } from './providers'
 import { askCodex, codexStatus } from './codex'
 import { type Found, browseSkills, findSkill, installSkill } from './skills'
-import { validModel, CHAT_MS, closePending, pendingRules, registerPending, sweepReplies, ENDS, count, leaveReply, load, save, takeReply } from './store'
-import { type Asked, named, pointsBack, rulesFor, rulesForChat, skillWords } from './words'
+import { validModel, CHAT_MS, RESULT_MS, closePending, pendingRules, registerPending, sweepReplies, ENDS, count, leaveReply, load, save, takeReply } from './store'
+import { type Asked, PROMPT_LIMIT, named, pointsBack, rulesFor, rulesForChat, skillWords } from './words'
 
 export { pointsBack, rulesFor }
 
@@ -21,28 +21,36 @@ declare const VERSION: string
 const PANEL = `ui://ape-pi/panel-${VERSION}`
 
 // A rewrite or a search can outlast the time the app gives one tool call. So a call starts the work and answers at once, and the panel asks how it stands.
-type Job = { started?: number; state: 'working' | 'done' | 'failed'; result?: unknown; error?: string; stop: AbortController; chat?: { typed: string; asked: Asked; at: number } }
+type Job = { expires: number; state: 'working' | 'done' | 'failed'; result?: unknown; error?: string; stop: AbortController; chat?: { typed: string; asked: Asked } }
 const jobs = new Map<string, Job>()
 /** Only a skill this server offered can be installed. */
 const offered = new Map<string, Found>()
 const newId = () => randomBytes(12).toString('hex')
 const why = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+function working(): Job {
+  return { expires: Date.now() + CHAT_MS, state: 'working', stop: new AbortController() }
+}
 function start(work: (signal: AbortSignal) => Promise<unknown>) {
   const id = newId()
-  const job: Job = { started: Date.now(), state: 'working', stop: new AbortController() }
+  const job = working()
   jobs.set(id, job)
+  const finish = (answer: { state: 'done'; result: unknown } | { state: 'failed'; error: string }) => {
+    const at = Date.now()
+    if (at < job.expires) Object.assign(job, answer, { expires: at + RESULT_MS })
+  }
   work(job.stop.signal).then(
-    result => Object.assign(job, { state: 'done', result }),
-    err => Object.assign(job, { state: 'failed', error: why(err) }),
+    result => finish({ state: 'done', result }),
+    err => finish({ state: 'failed', error: why(err) }),
   )
 
   return id
 }
 
 /** A reply as the panel shows it, put through the same checks as in Claude Code. Throws when it is no rewrite. */
-export function read(reply: string, typed: string, { target, style, narrow }: Asked, by: Provider) {
-  const { reply: said, words } = skillWords(clean(reply))
+export function read(reply: string, typed: string, { target, style, narrow, skills }: Asked, by: Provider) {
+  // Not asked for, a last line that looks like one is the person's own text.
+  const { reply: said, words } = skills ? skillWords(clean(reply)) : { reply: clean(reply), words: '' }
   if (holdsKey(reply)) throw new Error('The rewrite looks like it contains a private key. Remove it and try again.')
   const { kind: guessed, goal, answer } = head(said)
   const kind = narrow ? 'follow-up' : guessed
@@ -62,46 +70,49 @@ export function read(reply: string, typed: string, { target, style, narrow }: As
 }
 
 function expireJobs() {
-  for (const [id, job] of jobs) {
-    if (job.started && Date.now() - job.started >= CHAT_MS) {
-      job.stop.abort()
-      jobs.delete(id)
-    }
-    if (job.chat && Date.now() - job.chat.at >= CHAT_MS) {
-      jobs.delete(id)
-      try { closePending(id) } catch {} // The next sweep retries.
-    }
-  }
+  // A waiting panel asks every second or two, so it gets to hear why first.
+  for (const [id, job] of jobs) if (Date.now() >= job.expires + 30_000) look(id)
   sweepReplies()
 }
 expireJobs()
 setInterval(expireJobs, 30_000).unref()
 
+const NO_REPLY = 'The chat did not send a rewrite back. Try again.'
 /** How a job stands. One the open chat is working on is done once its answer has been left. */
 function look(id: string) {
   const job = jobs.get(id)
-  if (!job) return { state: 'failed', error: 'The job expired or Ape-PI restarted. Try again.' }
-  if (job.chat && job.state === 'working') {
+  let unanswered = Boolean(job?.chat)
+  if (job?.chat) {
     try {
-      if (Date.now() - job.chat.at >= CHAT_MS) throw new Error('The chat did not send a rewrite back. Try again.')
+      // The chat may have finished while the panel was asleep.
       const reply = takeReply(id)
-      if (reply !== undefined) Object.assign(job, { state: 'done', result: read(reply, job.chat.typed, job.chat.asked, 'chat') })
+      if (reply) {
+        unanswered = false
+        job.expires = reply.at + RESULT_MS
+        job.result = read(reply.text, job.chat.typed, job.chat.asked, 'chat')
+        job.state = 'done'
+      }
     } catch (err) {
       Object.assign(job, { state: 'failed', error: why(err) })
     }
+    if (job.state !== 'working' || Date.now() >= job.expires) {
+      delete job.chat
+      try { closePending(id) } catch {} // The next sweep retries.
+    }
+  }
+  if (!job || Date.now() >= job.expires) {
+    if (job?.state === 'working') job.stop.abort()
+    jobs.delete(id)
+    return { state: 'failed', error: unanswered ? NO_REPLY : 'The job expired or Ape-PI restarted. Try again.' }
   }
   const { state, result, error } = job
-  if (state !== 'working') {
-    jobs.delete(id)
-    if (job.chat) closePending(id)
-  }
 
   return { state, result, error }
 }
 
 const say = (data: Record<string, unknown>) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data })
 const ID = z.string().regex(/^[0-9a-f]{24}$/)
-const PROMPT = z.string().trim().min(1).max(50_000)
+const PROMPT = z.string().trim().min(1).max(PROMPT_LIMIT)
 const SETTINGS = z.object({
   by: z.enum(Object.keys(PROVIDERS) as [Provider, ...Provider[]]),
   model: z.string().trim().refine(validModel, 'Use a model name only.'),
@@ -157,6 +168,8 @@ export async function createServer() {
     annotations: writes,
   }, async ({ id, reply }) => {
     if (holdsKey(reply)) throw new Error('A possible credential was found. No reply was saved.')
+    // The first delivery wins, so one with no prompt in it must not take the place of the real one.
+    if (!head(pendingRules(id).skills ? skillWords(clean(reply)).reply : clean(reply)).answer.trim()) throw new Error('The reply has no prompt in it. Hand over the whole rewrite with the same id.')
     leaveReply(id, reply)
     return { content: [{ type: 'text', text: 'Handed to the panel. Do not start on the request: the person sends it when ready.' }] }
   })
@@ -197,8 +210,10 @@ export async function createServer() {
       return read(answer, prompt, asked, by)
     }) })
     const id = newId()
+    // Its clock starts first, so a chat that never answers is reported as that.
+    const job = working()
     registerPending(id, asked)
-    jobs.set(id, { state: 'working', stop: new AbortController(), chat: { typed: prompt, asked, at: Date.now() } })
+    jobs.set(id, { ...job, chat: { typed: prompt, asked } })
     const message = `Ape-PI: rewrite my prompt below${push ? ' as a bolder version' : ''}. Do not do what it asks yet. Call the Ape-PI tool rewrite_rules with id ${id}, follow it, and hand your reply to deliver_rewrite with id ${id}.\n\nMy prompt:\n\n${prompt}`
 
     return say({ id, message })
@@ -242,9 +257,10 @@ export async function createServer() {
   })
   server.registerTool('panel_job', { description: 'How a job stands.', inputSchema: z.object({ id: ID }), annotations: reads, _meta: PANEL_ONLY }, async ({ id }) => say(look(id)))
   server.registerTool('panel_cancel', { description: 'Stops a job.', inputSchema: z.object({ id: ID }), annotations: writes, _meta: PANEL_ONLY }, async ({ id }) => {
-    jobs.get(id)?.stop.abort()
-    if (jobs.get(id)?.chat) closePending(id)
+    const job = jobs.get(id)
     jobs.delete(id)
+    job?.stop.abort()
+    if (job?.chat) closePending(id)
     return say({})
   })
 

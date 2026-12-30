@@ -17,7 +17,13 @@ const frame = document.querySelector('iframe')
 window.sent = []
 const b = new AppBridge(null, { name: 'dev', version: '1' }, { openLinks: {}, serverTools: {}, message: { text: {} }, experimental: { 'openai/message': {} } }, { hostContext: { theme: q.get('theme') ?? 'dark' } })
 b.oncalltool = p => fetch('/call', { method: 'POST', body: JSON.stringify(p) }).then(r => r.json())
-b.onmessage = async p => { if (window.refuse) return { isError: true }; window.sent.push(p); document.querySelector('pre').textContent = JSON.stringify(window.sent, null, 1); return {} }
+b.onmessage = async p => {
+  if (window.refuse) return { isError: true }
+  window.sent.push(p)
+  document.querySelector('pre').textContent = JSON.stringify(window.sent, null, 1)
+  if (window.timeout) throw Object.assign(new Error('Request timed out'), { code: -32001 })
+  return {}
+}
 b.onopenlink = async p => { window.opened = p.url; return {} }
 await b.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
 frame.src = '/panel'

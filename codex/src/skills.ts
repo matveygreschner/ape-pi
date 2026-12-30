@@ -79,7 +79,7 @@ export async function findSkill(prompt: string, words: string, refused: readonly
 const MOST_FILES = 200
 const MOST_CHARS = 5_000_000
 /** The files skills.sh holds for a skill, checked. Its audits are about these, so they are written as they are and no installer is run. */
-export function checkFiles(files: unknown): { path: string; contents: string }[] {
+export function checkFiles(files: unknown, name: string): { path: string; contents: string }[] {
   if (!Array.isArray(files) || files.length === 0 || files.length > MOST_FILES) throw new Error('bad list')
   let size = 0
   for (const f of files) {
@@ -88,17 +88,27 @@ export function checkFiles(files: unknown): { path: string; contents: string }[]
     // Plain relative paths only: no "..", no root, no drive, no backslash, no control character.
     if (f.path.length > 300 || /[\\:\u0000-\u001f]/.test(f.path) || f.path.split('/').some((part: string) => part === '' || part === '.' || part === '..')) throw new Error('bad path')
   }
-  if (size > MOST_CHARS || !files.some(f => f.path === 'SKILL.md')) throw new Error('bad skill')
+  // It has to be the skill that was offered: skills.sh can hand out another one since the search.
+  const [before, front, body] = (files.find(f => f.path === 'SKILL.md')?.contents ?? '').split(/^---[ \t]*\r?$/m, 3)
+  const names = front?.match(/^["']?name["']?[ \t]*:.*$/gm) ?? []
+  const own = names.length === 1 && /^name:[ \t]*(["']?)([\w-]+)\1[ \t]*\r?$/.exec(names[0]!)?.[2]
+  if (size > MOST_CHARS || before !== '' || body === undefined || own !== name) throw new Error('bad skill')
 
   return files
 }
 
+const UNFIT = 'The copy on skills.sh did not pass the file checks, so nothing was saved.'
 async function put(source: string, name: string) {
   const to = join(mine(), name)
   if (installed().includes(name) || lstatSync(to, { throwIfNoEntry: false })) return { exitCode: 71, stdout: '' }
   const res = await fetchText(`https://skills.sh/api/download/${source}/${name}`, { timeoutMs: 30_000 })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const files = checkFiles(JSON.parse(res.text).files)
+  let files
+  try {
+    files = checkFiles(JSON.parse(res.text).files, name)
+  } catch {
+    throw new Error(UNFIT)
+  }
   // Written beside the skills and moved in whole, so one that is cut off leaves no half skill behind.
   const part = join(homedir(), '.agents', `.ape-pi-${randomBytes(6).toString('hex')}`)
   try {
@@ -117,12 +127,18 @@ async function put(source: string, name: string) {
 
 /** Reads the audits again, then saves the skill. Answers the line that tells Codex to use it. */
 export async function installSkill(s: Found) {
+  let unfit = false
   const engine = {
     http: { fetch: fetchText },
-    // The shared code hands over its own install script for Claude Code, with the source and the name last. Only those two are used.
-    process: { run: (argv: string[]) => put(argv.at(-2)!, argv.at(-1)!) },
+    // The shared code hands over its own install script for Claude Code: sh, -c, script, sh, source, name, then for its own skills.sh copy an empty source and
+    // file paths. Only the source and the name are used. `put` already reads skills.sh, so that second try is refused.
+    process: { run: async ([, , , , source, name]: string[]) => {
+      if (!source || !name) throw new Error('no source')
+      return put(source, name).catch(err => { unfit = err.message === UNFIT; throw err })
+    } },
   }
-  await install(engine as never, s as never)
+  // The shared code turns every failed run into "try again", which would not help here.
+  await install(engine as never, s as never).catch(err => { throw unfit ? new Error(UNFIT) : err })
 
   return `Use the $${s.name} skill for this.`
 }

@@ -1,10 +1,10 @@
 // Presses the real buttons: the built panel in a headless Chrome, inside the stand-in app of dev/host.mjs.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { temp } from './temp.mjs'
 
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const ROOT = new URL('..', import.meta.url).pathname
@@ -21,7 +21,7 @@ const line = (child, stream, pattern) => new Promise((done, fail) => {
 
 before(async () => {
   if (skip) return
-  home = mkdtempSync(join(tmpdir(), 'ape-ui-'))
+  home = temp('ape-ui-')
   const host = spawn('node', ['dev/host.mjs'], { cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, PORT: '0', APE_PI_CODEX: `${ROOT}dev/fake-codex.mjs`, FAKE_MS: '150', NODE_OPTIONS: `--import ${ROOT}test/net.mjs` } })
   const chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-first-run', '--use-mock-keychain', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-extensions', `--user-data-dir=${join(home, 'chrome')}`, '--remote-debugging-port=0', 'about:blank'])
   started.push(host, chrome)
@@ -63,7 +63,8 @@ before(async () => {
     return result.result.value
   }
 })
-after(() => started.forEach(c => c.kill()))
+// Chrome writes to its profile until it has ended, so the folder can only go after that.
+after(() => Promise.all(started.map(c => c.exitCode ?? c.signalCode ?? new Promise(done => c.on('exit', done).kill()))))
 
 test('a rewrite is sent as shown, and only when Send is pressed', { skip }, async () => {
   const [early, sent, end] = await run(`await improve(); const early = sent.length; await press('Send to this chat'); await until(() => sent.length); await until(() => text().includes('Sent to the chat')); return [early, sent[0].content[0].text, P.querySelector('textarea').value]`)
@@ -74,6 +75,75 @@ test('a rewrite is sent as shown, and only when Send is pressed', { skip }, asyn
 test('a send the app refuses keeps the edited text', { skip }, async () => {
   const [kept, sent] = await run(`await improve(); await press('Edit'); type('my own words', 'textarea.said'); window.refuse = true; await press('Send to this chat'); await until(() => text().includes('did not take')); const kept = P.querySelector('textarea.said').value; window.refuse = false; await press('Send to this chat'); await until(() => sent.length); return [kept, sent[0].content[0].text]`)
   assert.deepEqual([kept, sent], ['my own words', 'my own words'])
+})
+test('a send without confirmation keeps the edit and asks the person to check the chat', { skip }, async () => {
+  const result = await run(`
+    await improve()
+    await press('Edit')
+    type('Keep my edits', 'textarea.said')
+    window.timeout = true
+    await press('Send to this chat')
+    const send = await until(() => button('Send to this chat'))
+    return [P.querySelector('.bad').textContent, P.querySelector('textarea.said').value, send.disabled, sent.length]
+  `)
+  assert.deepEqual(result, ['The chat did not confirm. Check whether your prompt is there before sending again.', 'Keep my edits', false, 1])
+})
+test('a lost poll retries the same job without buying another rewrite', { skip }, async () => {
+  const result = await run(`
+    const fetch = window.fetch
+    let lost = false
+    window.fetch = async (url, opts) => {
+      const response = await fetch(url, opts)
+      if (lost || url !== '/call' || JSON.parse(opts.body).name !== 'panel_job') return response
+      if ((await response.clone().json()).structuredContent.state !== 'done') return response
+      lost = true
+      return Response.json({ isError: true, content: [{ type: 'text', text: 'Lost reply' }] })
+    }
+    type('Review the plan')
+    await press('Improve')
+    await until(() => button('Push further') || button('Try again'))
+    return [lost, !!button('Push further'), calls.filter(c => c.name === 'panel_rewrite').length, calls.some(c => c.name === 'panel_cancel')]
+  `)
+  assert.deepEqual(result, [true, true, 1, false])
+})
+test('Cancel stops retries after a missed poll', { skip }, async () => {
+  const result = await run(`
+    const fetch = window.fetch
+    let polls = 0
+    window.fetch = (url, opts) => {
+      if (url !== '/call' || JSON.parse(opts.body).name !== 'panel_job') return fetch(url, opts)
+      polls++
+      return Promise.resolve(Response.json({ isError: true, content: [{ type: 'text', text: 'Lost reply' }] }))
+    }
+    type('Review the plan')
+    await press('Improve')
+    await until(() => polls)
+    await press('Cancel')
+    await until(() => calls.some(c => c.name === 'panel_cancel'))
+    await new Promise(r => setTimeout(r, 600))
+    return [polls, P.querySelector('textarea').value, !!button('Improve')]
+  `)
+  assert.deepEqual(result, [1, 'Review the plan', true])
+})
+test('Improve and Push further count only trimmed text and keep oversized prompts local', { skip }, async () => {
+  const result = await run(`
+    const full = 'plan '.repeat(9999) + 'plans'
+    const check = async (action, field, extra) => {
+      const value = '   ' + full + extra + '  '
+      type(value, field)
+      calls.length = 0
+      await press(action)
+      await until(() => P.querySelector('.bad') || calls.length)
+      return [P.querySelector('.bad')?.textContent, P.querySelector(field)?.value === value, calls.length]
+    }
+    const rough = await check('Improve', 'textarea', 'a')
+    type('  ' + full + '  ')
+    await press('Improve')
+    await press('Edit')
+    await until(() => !button('Stop search'))
+    return [rough, await check('Push further', 'textarea.said', 'abc')]
+  `)
+  assert.deepEqual(result, [['This prompt is too long. Remove 1 character.', true, 0], ['This prompt is too long. Remove 3 characters.', true, 0]])
 })
 test('a push that is cancelled, or finished, never loses the edited rewrite', { skip }, async () => {
   const [stopped, back, pushed] = await run(`await improve(); await press('Edit'); type('my own words', 'textarea.said'); await press('Done'); await press('Push further'); await press('Cancel'); await until(() => button('Push further')); const stopped = P.querySelector('.said').textContent; await press('Push further'); await press('Push further'); await press('Back to previous'); await press('Back to previous'); return [stopped, P.querySelector('.said').textContent, calls.filter(c => c.name === 'panel_rewrite').at(-1).arguments.prompt]`)
@@ -305,6 +375,45 @@ test('This chat asks for a rewrite, uses the returned draft, then waits for Send
   assert.deepEqual([early, sent], [1, 'Summarize the attached budget, retaining all amounts exactly as written.'])
 })
 
+test('a rewrite request the app does not confirm still brings the rewrite the chat leaves', {skip}, async () => {
+  const [asked, answer] = await run(`
+    select(0,'chat')
+    type('summarize the attached budget')
+    window.timeout = true
+    await press('Improve')
+    const id = (await until(() => sent[0])).content[0].text.match(/[0-9a-f]{24}/)[0]
+    await fetch('/call', { method: 'POST', body: JSON.stringify({name:'deliver_rewrite', arguments:{ id, reply: 'Kind: task\\nGoal: Summarize the budget.\\n\\nSummarize the attached budget in five lines.' }}) })
+    await until(() => button('Send to this chat'))
+    return [sent.length, text()]
+  `)
+  assert.equal(asked, 1)
+  assert.match(answer, /in five lines/)
+  assert.doesNotMatch(answer, /did not confirm/)
+})
+
+test('focus on the skill finder stays there when a rewrite fails, and the failure is announced', {skip}, async () => {
+  const [inFinder, spoken, asked] = await run(`
+    type('broken', 'textarea.search')
+    await press('Search')
+    const again = await until(() => button('Try again'))
+    type('Authorization: Bearer ${'q7'.repeat(17)}')
+    again.focus()
+    button('Improve').click()
+    await until(() => text().includes('Remove the apparent key'))
+    const result = [Boolean(P.activeElement.closest('.finder')), P.getElementById('live').textContent, calls.filter(c => c.name === 'panel_rewrite').length]
+    type('react performance', 'textarea.search')
+    await press('Search')
+    await until(() => P.getElementById('live').textContent.startsWith('Skill found'))
+    await press('Edit')
+    await press('Improve')
+    await until(() => P.getElementById('live').textContent.includes('Remove the apparent key'))
+    return result
+  `)
+  assert.equal(inFinder, true)
+  assert.match(spoken, /Remove the apparent key/)
+  assert.equal(asked, 0)
+})
+
 test('narrow panel offers local models and keeps ChatGPT free of local skill controls', {skip}, async () => {
   const [model, fits, hasSkill] = await run(`
     document.querySelector('iframe').style.width = '320px'
@@ -403,4 +512,66 @@ test('a stopped automatic search cannot replace the independent search', {skip},
     return [text().includes('writing-guide'),!!button('Improve'),sent.length]
   `)
   assert.deepEqual(out,[true,true,0])
+})
+
+test('a model name being typed outlives a redraw, and is saved once on leaving', { skip }, async () => {
+  const [kept, place, saved] = await run(`
+    select(0, 'ollama'); await press('Settings')
+    const input = () => P.querySelector('[aria-label="Model"]')
+    await until(input); input().focus(); type('my-mod', '[aria-label="Model"]'); input().setSelectionRange(2, 4, 'backward')
+    const old = input()
+    select(1, 'chatgpt')
+    await until(() => input() !== old, 'a redraw')
+    const kept = input().value, place = [P.activeElement === input(), input().selectionStart, input().selectionEnd, input().selectionDirection]
+    const models = () => calls.filter(c => c.name === 'panel_set' && c.arguments.model).map(c => c.arguments.by + ' ' + c.arguments.model)
+    await new Promise(r => setTimeout(r, 200))
+    const early = models().length
+    input().blur(); await new Promise(r => setTimeout(r, 300))
+    return [kept, place, [early, ...models()]]`)
+  assert.equal(kept, 'my-mod')
+  assert.deepEqual(place, [true, 2, 4, 'backward'])
+  // Saved with its rewriter: another open panel can have saved a different one since.
+  assert.deepEqual(saved, [0, 'ollama my-mod'])
+})
+
+test('two skills installed one after the other survive Push further, also with an edit between their lines', { skip }, async () => {
+  const [plain, edited, own] = await run(`
+    select(0, 'codex'); select(1, 'codex'); await improve()
+    const get = async (words, name) => {
+      type(words, 'textarea.search')
+      P.querySelector('.search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      await until(() => P.querySelector('.match').innerText.includes(name) && button('Get skill'), name)
+      await press('Get skill'); await press('Install for all projects')
+      await until(() => text().includes('Use the $' + name + ' skill'), name + ' line')
+    }
+    const lines = () => ['react-core', 'fast-app'].map(n => text().split('Use the $' + n + ' skill').length - 1)
+    const edit = async (from, to) => { await press('Edit'); type(P.querySelector('.said').value.replace(from, to), '.said'); await press('Done') }
+    const push = async () => { calls.length = 0; await press('Push further'); await until(() => button('Back to previous'), 'the push'); return [lines(), calls.find(c => c.name === 'panel_rewrite').arguments.prompt] }
+    await get('@vercel-labs react', 'react-core'); await get('@vercel-labs performance', 'fast-app')
+    const [plain] = await push()
+    await press('Back to previous')
+    await edit('Use the $fast-app', 'Keep it short.' + String.fromCharCode(10) + 'Use the $fast-app')
+    const edited = await push()
+    await press('Back to previous')
+    await edit('Use the $fast-app', 'Never use the $fast-app')
+    return [plain, edited, (await push())[1]]`)
+  assert.deepEqual(plain, [1, 1])
+  assert.deepEqual(edited[0], [1, 1])
+  assert.match(edited[1], /Keep it short\.$/)
+  // A line the person changed is theirs: it goes to the rewriter as written.
+  assert.match(own, /Never use the \$fast-app skill for this\.$/)
+})
+
+test('damaged settings warn the person and prevent automatic searches', { skip }, async () => {
+  const dir = join(home, '.ape-pi-panel')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'panel.json'), '{')
+  const result = await run(`
+    await press('Settings')
+    const warning = text().includes('Could not read your settings. Skill suggestions are off.')
+    const checked = P.querySelector('input[type=checkbox]').checked
+    await improve()
+    return [warning, checked, calls.some(c => c.name === 'panel_find_skill')]
+  `)
+  assert.deepEqual(result, [true, false, false])
 })

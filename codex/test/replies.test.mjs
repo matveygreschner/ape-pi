@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { temp } from './temp.mjs'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
@@ -18,7 +18,7 @@ async function connect(t, home) {
   return (name, args) => client.callTool({ name, arguments: args })
 }
 async function fixture(t) {
-  const home = mkdtempSync(join(tmpdir(), 'ape-mail-'))
+  const home = temp('ape-mail-')
   const panel = await connect(t, home)
   const chat = await connect(t, home)
   await panel('panel_set', { by: 'chat', target: 'chatgpt' })
@@ -33,8 +33,9 @@ test('a second panel changing defaults does not change a pending request, and on
   assert.match((await chat('rewrite_rules', { id })).content[0].text, /What you know about ChatGPT/)
   const deliveries = await Promise.all([chat, panel].map(call => call('deliver_rewrite', { id, reply })))
   assert.equal(deliveries.filter(r => r.isError).length, 1)
-  assert.equal((await panel('panel_job', { id })).structuredContent.result.answer, prompt)
-  assert.equal((await panel('panel_job', { id })).structuredContent.state, 'failed')
+  const first = (await panel('panel_job', { id })).structuredContent
+  assert.equal(first.result.answer, prompt)
+  assert.deepEqual((await panel('panel_job', { id })).structuredContent, first)
   assert.equal((await chat('deliver_rewrite', { id, reply })).isError, true)
   assert.deepEqual(readdirSync(dir), [])
 })
@@ -64,6 +65,7 @@ test('expiry blocks delivery and a restart cleans up abandoned answers only', as
   assert.ok(!(await chat('deliver_rewrite', { id: next, reply })).isError)
   writeFileSync(join(dir, 'keep'), 'unrelated')
   utimesSync(join(dir, next + '.pending', 'request'), 1, 1)
+  utimesSync(join(dir, next + '.pending', 'ready'), 1, 1)
   utimesSync(join(dir, 'keep'), 1, 1)
   await connect(t, home)
   assert.deepEqual(readdirSync(dir), ['keep'])

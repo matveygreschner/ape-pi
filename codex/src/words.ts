@@ -5,6 +5,7 @@ export { pointsBack } from '@hooks/chat'
 
 // Share the original format and integrity rules. Fit capabilities and working methods to the selected destination.
 
+export const PROMPT_LIMIT = 50_000
 export const TARGETS = { codex: 'Codex', chatgpt: 'ChatGPT' } as const
 export type Target = keyof typeof TARGETS
 

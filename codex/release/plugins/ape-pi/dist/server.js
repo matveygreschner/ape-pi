@@ -36489,7 +36489,7 @@ var GOING = /\bkeep (?:going|working|at it|it up|on\b|me (?:posted|updated))|\bj
 var parts = (said) => said.split(/(?<=[.!?])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
 var limitsIn = (typed, answer, isAll) => {
   const isOwn = OWN.test(typed.replace(GOING, " "));
-  const limits = [...isOwn ? [] : [SHUT], ...isAll ? [...SMALL.test(typed) ? [] : [SIZED], HELD, ...isOwn ? [] : [LEFT, KEPT]] : []].filter((limit) => !limit.test(typed));
+  const limits = [...isOwn ? [] : [SHUT], ...isAll ? [...SMALL.test(typed) ? [] : [SIZED], ...OWN_STOP.test(typed) ? [] : [HELD], ...isOwn ? [] : [LEFT, KEPT]] : []].filter((limit) => !limit.test(typed));
   const isBarred = isAll && !isOwn && !BARRED.test(typed);
   return parts(answer).filter((said) => limits.some((limit) => limit.test(said)) || isBarred && !IDLE.test(said) && BARRED.test(said)).slice(0, 2).map((said) => `"${clip(said, 120)}"`);
 };
@@ -36500,7 +36500,7 @@ var STOPS = [
   /\b(?:tell|show) me\b[^\n]{0,80}\bbefore (?:going (?:further|on|ahead)|writing (?:any )?code|changing anything|you (?:go|continue|start|begin|change|write|build))\b/i
 ];
 var NO_GUESS = /\bif\b[^\n]*\b(?:say so|tell me)\b[^\n]*\b(?:rather than|instead of|without|do not|don['’]?t) guess/i;
-var OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b/i;
+var OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b|\bapprov(?:e[ds]?|al)\b|\b(?:my|our) (?:permission|go-ahead|sign-?off|consent)\b|\b(?:get|need|without|until|wait for) (?:my|our) (?:ok(?:ay)?|yes|confirmation)\b(?! (?:email|link|page|code|number))|\b(?:permission|sign-?off) (?:first|before)\b|\b(?:until|unless|once|after) (?:i|we)(?: have|['’]ve)? (?:(?:say|said|confirm(?:ed)?|agreed?|ok(?:ay)?(?:ed)?|sign(?:ed)? off)\b|(?:review(?:ed)?|check(?:ed)?)(?=\s*(?:[.,;!?)]|$|(?:it|this|that|them|the)\b)))/i;
 var stopsIn = (typed, answer, kind) => OWN_STOP.test(typed) ? [] : parts(answer).filter((said) => !typed.includes(said) && (STOPS.some((stop) => stop.test(said)) || kind !== "question" && NO_GUESS.test(said)));
 var withoutStops = (typed, answer, kind) => stopsIn(typed, answer, kind).reduce((text, said) => {
   const at = text.indexOf(said);
@@ -36754,7 +36754,7 @@ var judge = (r) => {
   }
   return fired;
 };
-var SECRETS = /\b(?:sk-(?:proj-|ant-|or-v1-|svcacct-)?(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{35}|gsk_[A-Za-z0-9]{32,}|xai-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|hf_[A-Za-z0-9]{30,}|csk-(?=[a-z]*[0-9])[a-z0-9]{32,}|fw_(?=[A-Za-z]*\d+[A-Za-z]+\d)[A-Za-z0-9]{20,}|tgp_v1_[A-Za-z0-9_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+var SECRETS = /\b(?:sk-(?:proj-|ant-|or-v1-|svcacct-)?(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{35}|gsk_[A-Za-z0-9]{32,}|xai-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|hf_[A-Za-z0-9]{30,}|csk-(?=[a-z]*[0-9])[a-z0-9]{32,}|fw_(?=[A-Za-z]*\d+[A-Za-z]+\d)[A-Za-z0-9]{20,}|tgp_v1_[A-Za-z0-9_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|(?:(?:[Bb]earer|BEARER)\s|(?:[Aa]uthorization|AUTHORIZATION)["']?\s*[:=]\s*["']?(?:[Tt]oken|TOKEN)\s|[Xx]-[Aa][Pp][Ii]-[Kk][Ee][Yy]["']?\s*[:=])\s*["']?(?![Yy]our[_-]|[A-Z][A-Z0-9]{0,11}(?:_[A-Z0-9]{1,11})+(?![\w.~+\/-]))(?=[A-Za-z._~+\/-]*\d)[\w.~+\/-]{20,}|(?:[Aa]uthorization|AUTHORIZATION)["']?\s*[:=]\s*["']?(?:[Bb]asic|BASIC)\s+(?![Yy]our[_-]|[A-Z][A-Z0-9]*_)(?=[a-z]*[A-Z0-9])[A-Za-z0-9+\/]{12,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 var holdsKey = (text) => text.search(SECRETS) >= 0;
 
 // shared/hooks/instructions.ts
@@ -37004,8 +37004,9 @@ async function askApi(id, model, system, prompt, stop) {
   const data = await request(api.url, { method: "POST", headers, body: JSON.stringify(body) });
   const choice = data?.choices?.[0];
   const reason = claude ? data?.stop_reason : choice?.finish_reason;
-  const answer = claude ? Array.isArray(data?.content) ? data.content.filter((p) => p?.type === "text").map((p) => p.text).join("\n") : "" : choice?.message?.content;
-  if (!["stop", "end_turn", "stop_sequence"].includes(reason) || typeof answer !== "string" || !answer.trim() || answer.length > 6e4)
+  const whole = claude ? Array.isArray(data?.content) ? data.content.filter((p) => p?.type === "text").map((p) => p.text).join("\n") : "" : choice?.message?.content;
+  const answer = typeof whole === "string" ? whole.replace(/^(?:\s*<(think(?:ing)?)>[\s\S]*?(?:<\/\1>|$))+/i, "") : "";
+  if (!["stop", "end_turn", "stop_sequence"].includes(reason) || !answer.trim() || answer.length > 6e4)
     throw new Error(api.name + " did not return a complete rewrite. Try a different model.");
   return answer;
 }
@@ -37036,15 +37037,26 @@ async function findCodex() {
   for (const bin of PLACES) if (!found && await run(bin, ["--version"], "", 1e4).then((r) => r.code === 0, () => false)) found = bin;
   return found;
 }
+async function runCodex(args, stdin, ms, signal) {
+  for (let tries = 0; tries < 2; tries++) {
+    const bin = await findCodex();
+    if (!bin) return void 0;
+    try {
+      return await run(bin, args, stdin, ms, signal);
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+      found = void 0;
+    }
+  }
+  return void 0;
+}
 async function codexStatus() {
-  const bin = await findCodex();
-  if (!bin) return "missing";
-  return (await run(bin, ["login", "status"], "", 1e4).catch(() => void 0))?.code === 0 ? "ok" : "signed-out";
+  const done = await runCodex(["login", "status"], "", 1e4).catch(() => ({ code: -1 }));
+  if (!done) return "missing";
+  return done.code === 0 ? "ok" : "signed-out";
 }
 async function askCodex(system, text, signal, ms = CODEX_MS) {
-  const bin = await findCodex();
-  if (!bin) throw new Error('Codex was not found on this computer. Pick "This chat" instead.');
-  const done = await run(bin, [
+  const done = await runCodex([
     "exec",
     "-s",
     "read-only",
@@ -37070,6 +37082,7 @@ async function askCodex(system, text, signal, ms = CODEX_MS) {
 The prompt:
 
 ${text}`, ms, signal);
+  if (!done) throw new Error('Codex was not found on this computer. Pick "This chat" instead.');
   if (done.code !== 0) throw new Error('Codex gave no answer. It may be signed out, out of usage for now, or too slow. Try again, or pick "This chat".');
   return done.out;
 }
@@ -37123,11 +37136,16 @@ async function auditOf($, source, name) {
   if (auditors.size < 2 || auditors.size !== links.length || said.includes(void 0) || warned.length > 1) return void 0;
   return /\/security\/([\w-]+)"/.exec(warned[0] ?? "")?.[1] ?? "";
 }
+function frontOf(text, name) {
+  const [before, front, body] = text.split(/^---[ \t]*\r?$/m, 3);
+  if (before !== "" || !front || body === void 0) return "";
+  const names = front.match(/^["']?name["']?[ \t]*:.*$/gm) ?? [];
+  return names.length === 1 && /^name:[ \t]*(["']?)([\w-]+)\1[ \t]*$/.exec(names[0])?.[2] === name ? front : "";
+}
 async function aboutOf($, source, name) {
   const { files } = await get($, `${SITE}/api/download/${source}/${name}`);
   const text = files.find((f) => f.path === "SKILL.md")?.contents ?? "";
-  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-  if (/^name:\s*["']?([^"'\r\n]*?)["']?\s*$/m.exec(front)?.[1] !== name) return "";
+  const front = frontOf(text, name);
   const about = /^description:[ \t]*(?:[>|][+-]?[ \t]*)?((?:.*)(?:\r?\n[ \t]+.*)*)/m.exec(front)?.[1] ?? "";
   return clip(clean(about.replace(/\s+/g, " ")).replace(/^["']|["']$/g, ""), 300);
 }
@@ -37182,25 +37200,71 @@ ${left.map((s, i2) => `${i2 + 1}. ${s.name}: ${s.about}`).join("\n")}`);
   }
   return void 0;
 }
+var MIB = 1024 * 1024;
+function checkFiles(files, name) {
+  if (!Array.isArray(files) || files.length > 500) return false;
+  const paths = /* @__PURE__ */ new Set();
+  const encoder = new TextEncoder();
+  let total = 0;
+  for (const file2 of files) {
+    if (typeof file2?.path !== "string" || typeof file2.contents !== "string") return false;
+    const { path, contents } = file2;
+    if (path.length > 255 || path.split("/").some((part) => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) return false;
+    if (paths.has(path.toLowerCase()) || contents.length > MIB || contents.includes("\0")) return false;
+    paths.add(path.toLowerCase());
+    const bytes = encoder.encode(contents).length;
+    total += bytes;
+    if (bytes > MIB || total > 5 * MIB) return false;
+  }
+  return !!frontOf(files.find((f) => f.path === "SKILL.md")?.contents ?? "", name);
+}
 var INSTALL = `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
 c="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 d="$c/skills/$2"
 [ -e "$d" ] || [ -L "$d" ] && exit 71
-command -v npx >/dev/null || exit 72
+[ -z "$1" ] || command -v npx >/dev/null || exit 72
 mkdir -p "$c/skills" && t=$(mktemp -d "$c/.ape-pi-skill.XXXXXX") || exit 73
 trap 'rm -rf "$t"' EXIT
 trap 'exit 73' HUP INT TERM
-XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx -y ${INSTALLER} add "$1" --skill "$2" --agent claude-code -g -y </dev/null >&2 || exit 73
-[ -f "$t/skills/$2/SKILL.md" ] || exit 73
-[ -e "$d" ] && exit 71
-mv "$t/skills/$2" "$d" && printf %s "$d/SKILL.md"`;
-var WHY = { 71: "You already have a skill with that name, so nothing was changed.", 72: "This needs Node.js, which was not found." };
+p="$t/skills/$2"
+if [ -n "$1" ]; then
+  XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx -y ${INSTALLER} add "$1" --skill "$2" --agent claude-code -g -y </dev/null >&2 || exit 73
+else
+  shift 2
+  for path do
+    file="$p/$path"
+    IFS= read -r text || exit 73
+    mkdir -p "\${file%/*}" && printf '%b' "$text" > "$file" || exit 73
+  done
+fi
+[ -f "$p/SKILL.md" ] || exit 73
+[ -e "$d" ] || [ -L "$d" ] && exit 71
+# If another install wins, mv -n leaves our copy behind.
+mv -n "$p" "$c/skills/" || exit 73
+[ -e "$p" ] && exit 71
+printf %s "$d/SKILL.md"`;
+var EXISTS = "You already have a skill with that name, so nothing was changed.";
 async function installSkill($, s) {
   const warning = await auditOf($, s.source, s.name).catch(() => void 0);
   if (warning === void 0 || warning && warning !== s.warning) throw new Error("Its safety check no longer passes or could not be read, so nothing was downloaded.");
-  const done = await $.process.run(["/bin/sh", "-c", INSTALL, "sh", s.source, s.name], { cwd: "/", env: { DISABLE_TELEMETRY: "1" }, timeoutMs: 12e4 }).catch(() => ({ exitCode: 73, stdout: "" }));
-  if (done.exitCode !== 0 || !done.stdout) throw new Error(WHY[done.exitCode] ?? "The download did not finish. Try again.");
-  return done.stdout;
+  const run2 = async (args, stdin2) => {
+    const done = await $.process.run(["/bin/sh", "-c", INSTALL, "sh", ...args], { cwd: "/", env: { DISABLE_TELEMETRY: "1" }, timeoutMs: 12e4, stdin: stdin2 }).catch(() => void 0);
+    if (done?.exitCode === 71) throw new Error(EXISTS);
+    return done;
+  };
+  const installed2 = await run2([s.source, s.name]);
+  if (installed2?.exitCode === 0 && installed2.stdout) return installed2.stdout;
+  const missing = installed2?.exitCode === 73 && installed2.stderr.includes("No matching skills found");
+  if (installed2?.exitCode !== 72 && !missing) throw new Error("The download did not finish. Try again.");
+  const copy = await get($, `${SITE}/api/download/${s.source}/${s.name}`).catch(() => void 0);
+  if (!copy) throw new Error("Neither the installer nor skills.sh could deliver the skill. Try again.");
+  const files = copy.files;
+  if (!checkFiles(files, s.name)) throw new Error("The copy on skills.sh did not pass the file checks.");
+  const stdin = files.map((f) => f.contents.replace(/\\/g, "\\\\").replace(/\n/g, "\\n") + "\n").join("");
+  const saved = await run2(["", s.name, ...files.map((f) => f.path)], stdin);
+  if (saved?.exitCode !== 0 || !saved.stdout) throw new Error("The download did not finish. Try again.");
+  $.ui.toast(`Only the text files for ${s.name} were saved from skills.sh. Fonts or images may be missing.`);
+  return saved.stdout;
 }
 var skillPage = (s) => `${SITE}/${s.source}/${s.name}`;
 var warningPage = (s) => `${skillPage(s)}/security/${s.warning}`;
@@ -37265,7 +37329,7 @@ async function findSkill2(prompt, words, refused, signal) {
 }
 var MOST_FILES = 200;
 var MOST_CHARS = 5e6;
-function checkFiles(files) {
+function checkFiles2(files, name) {
   if (!Array.isArray(files) || files.length === 0 || files.length > MOST_FILES) throw new Error("bad list");
   let size = 0;
   for (const f of files) {
@@ -37273,15 +37337,24 @@ function checkFiles(files) {
     size += f.contents.length;
     if (f.path.length > 300 || /[\\:\u0000-\u001f]/.test(f.path) || f.path.split("/").some((part) => part === "" || part === "." || part === "..")) throw new Error("bad path");
   }
-  if (size > MOST_CHARS || !files.some((f) => f.path === "SKILL.md")) throw new Error("bad skill");
+  const [before, front, body] = (files.find((f) => f.path === "SKILL.md")?.contents ?? "").split(/^---[ \t]*\r?$/m, 3);
+  const names = front?.match(/^["']?name["']?[ \t]*:.*$/gm) ?? [];
+  const own3 = names.length === 1 && /^name:[ \t]*(["']?)([\w-]+)\1[ \t]*\r?$/.exec(names[0])?.[2];
+  if (size > MOST_CHARS || before !== "" || body === void 0 || own3 !== name) throw new Error("bad skill");
   return files;
 }
+var UNFIT = "The copy on skills.sh did not pass the file checks, so nothing was saved.";
 async function put(source, name) {
   const to = join(mine(), name);
   if (installed().includes(name) || lstatSync(to, { throwIfNoEntry: false })) return { exitCode: 71, stdout: "" };
   const res = await fetchText(`https://skills.sh/api/download/${source}/${name}`, { timeoutMs: 3e4 });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const files = checkFiles(JSON.parse(res.text).files);
+  let files;
+  try {
+    files = checkFiles2(JSON.parse(res.text).files, name);
+  } catch {
+    throw new Error(UNFIT);
+  }
   const part = join(homedir(), ".agents", `.ape-pi-${randomBytes(6).toString("hex")}`);
   try {
     for (const f of files) {
@@ -37296,12 +37369,22 @@ async function put(source, name) {
   return { exitCode: 0, stdout: join(to, "SKILL.md") };
 }
 async function installSkill2(s) {
+  let unfit = false;
   const engine = {
     http: { fetch: fetchText },
-    // The shared code hands over its own install script for Claude Code, with the source and the name last. Only those two are used.
-    process: { run: (argv) => put(argv.at(-2), argv.at(-1)) }
+    // The shared code hands over its own install script for Claude Code: sh, -c, script, sh, source, name, then for its own skills.sh copy an empty source and
+    // file paths. Only the source and the name are used. `put` already reads skills.sh, so that second try is refused.
+    process: { run: async ([, , , , source, name]) => {
+      if (!source || !name) throw new Error("no source");
+      return put(source, name).catch((err) => {
+        unfit = err.message === UNFIT;
+        throw err;
+      });
+    } }
   };
-  await installSkill(engine, s);
+  await installSkill(engine, s).catch((err) => {
+    throw unfit ? new Error(UNFIT) : err;
+  });
   return `Use the $${s.name} skill for this.`;
 }
 
@@ -37322,6 +37405,7 @@ var pointsBack = (text) => /\b(?:numbers?|nos?\.|items?|options?)\s*#?\d{1,3}\b(
 var COMMON = new Set("about above again also before could earlier from have here into item items just later leave like list make more number numbers only other please point points rest said same should some still stuff that them then there these they thing things this those what when will with would your".split(" "));
 
 // src/words.ts
+var PROMPT_LIMIT = 5e4;
 var TARGETS = { codex: "Codex", chatgpt: "ChatGPT" };
 var named = (text, target) => text.replaceAll("Claude Code, Anthropic's AI coding agent", target === "codex" ? "Codex, OpenAI's AI coding agent" : "ChatGPT, OpenAI's assistant").replace(/Claude Code|Claude/g, TARGETS[target]);
 var KNOWN = /What you know about Claude Code:\n[\s\S]*?\n\n(?=Begin your reply)/;
@@ -37377,9 +37461,11 @@ var validModel = (v) => /^[a-zA-Z0-9_./:+@-]{0,160}$/.test(v) && !holdsKey(v);
 var oneOf = (v, all, or) => all.includes(v) ? v : or;
 function load() {
   let v = {};
+  let damaged = false;
   try {
     v = JSON.parse(readFileSync(FILE, "utf8")) ?? {};
-  } catch {
+  } catch (err) {
+    damaged = err.code !== "ENOENT";
   }
   const counts = {};
   for (const [kind, ends] of Object.entries(v.counts ?? {})) counts[kind] = Object.fromEntries(ENDS.map((e) => [e, Number(ends?.[e]) || 0]));
@@ -37388,7 +37474,8 @@ function load() {
     model: typeof v.model === "string" && validModel(v.model) ? v.model : "",
     target: oneOf(v.target, Object.keys(TARGETS), "codex"),
     style: oneOf(v.style, Object.keys(STYLES), "sharpen"),
-    skills: v.skills !== false,
+    skills: !damaged && v.skills !== false,
+    ...damaged && { damaged },
     refused: Array.isArray(v.refused) ? v.refused.filter((x) => typeof x === "string") : [],
     counts,
     since: typeof v.since === "string" ? v.since : ""
@@ -37396,8 +37483,10 @@ function load() {
 }
 function save(change) {
   mkdirSync2(DIR, { recursive: true, mode: 448 });
-  const next = { ...load(), ...change };
+  const { damaged, ...saved } = load();
+  const next = { ...saved, ...change };
   writeFileSync2(`${FILE}.${process.pid}`, JSON.stringify(next), { mode: 384 });
+  if (damaged) renameSync2(FILE, `${FILE}.damaged`);
   renameSync2(`${FILE}.${process.pid}`, FILE);
   return next;
 }
@@ -37407,6 +37496,7 @@ function count(kind, end) {
   save({ counts: { ...counts, [kind]: { ...of, [end]: (of[end] ?? 0) + 1 } }, since: since || (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA") });
 }
 var CHAT_MS = 5 * 6e4;
+var RESULT_MS = 60 * 6e4;
 var mailbox = (id) => join2(REPLIES, `${id}.pending`);
 function registerPending(id, { target, style, push, skills, narrow }) {
   mkdirSync2(REPLIES, { recursive: true, mode: 448 });
@@ -37432,9 +37522,12 @@ function leaveReply(id, reply) {
   }
 }
 function takeReply(id) {
-  pendingRules(id);
-  if (!statSync(join2(mailbox(id), "ready"), { throwIfNoEntry: false })) return void 0;
-  return readFileSync(join2(mailbox(id), "answer"), "utf8");
+  const ready2 = statSync(join2(mailbox(id), "ready"), { throwIfNoEntry: false });
+  if (!ready2) {
+    pendingRules(id);
+    return void 0;
+  }
+  return { at: ready2.mtimeMs, text: readFileSync(join2(mailbox(id), "answer"), "utf8") };
 }
 function closePending(id) {
   rmSync2(mailbox(id), { recursive: true, force: true });
@@ -37452,6 +37545,8 @@ function sweepReplies() {
     try {
       const request = name.endsWith(".pending") ? statSync(join2(path, "request"), { throwIfNoEntry: false }) : void 0;
       if (Date.now() - (request ?? statSync(path)).mtimeMs < CHAT_MS) continue;
+      const ready2 = request && statSync(join2(path, "ready"), { throwIfNoEntry: false });
+      if (ready2 && Date.now() - ready2.mtimeMs < RESULT_MS) continue;
       if (name.endsWith(".pending")) closePending(name.slice(0, 24));
       else rmSync2(path, { force: true });
     } catch {
@@ -37460,23 +37555,30 @@ function sweepReplies() {
 }
 
 // src/server.ts
-var PANEL = `ui://ape-pi/panel-${"0.3.1"}`;
+var PANEL = `ui://ape-pi/panel-${"0.3.2"}`;
 var jobs = /* @__PURE__ */ new Map();
 var offered = /* @__PURE__ */ new Map();
 var newId = () => randomBytes2(12).toString("hex");
 var why = (err) => err instanceof Error ? err.message : String(err);
+function working() {
+  return { expires: Date.now() + CHAT_MS, state: "working", stop: new AbortController() };
+}
 function start(work) {
   const id = newId();
-  const job = { started: Date.now(), state: "working", stop: new AbortController() };
+  const job = working();
   jobs.set(id, job);
+  const finish = (answer) => {
+    const at = Date.now();
+    if (at < job.expires) Object.assign(job, answer, { expires: at + RESULT_MS });
+  };
   work(job.stop.signal).then(
-    (result) => Object.assign(job, { state: "done", result }),
-    (err) => Object.assign(job, { state: "failed", error: why(err) })
+    (result) => finish({ state: "done", result }),
+    (err) => finish({ state: "failed", error: why(err) })
   );
   return id;
 }
-function read(reply, typed, { target, style, narrow }, by) {
-  const { reply: said, words } = skillWords(clean(reply));
+function read(reply, typed, { target, style, narrow, skills }, by) {
+  const { reply: said, words } = skills ? skillWords(clean(reply)) : { reply: clean(reply), words: "" };
   if (holdsKey(reply)) throw new Error("The rewrite looks like it contains a private key. Remove it and try again.");
   const { kind: guessed, goal, answer } = head(said);
   const kind = narrow ? "follow-up" : guessed;
@@ -37492,45 +37594,46 @@ function read(reply, typed, { target, style, narrow }, by) {
   return { kind, goal, answer: kept, doubt: clean(named(doubt, target)), words };
 }
 function expireJobs() {
-  for (const [id, job] of jobs) {
-    if (job.started && Date.now() - job.started >= CHAT_MS) {
-      job.stop.abort();
-      jobs.delete(id);
+  for (const [id, job] of jobs) if (Date.now() >= job.expires + 3e4) look(id);
+  sweepReplies();
+}
+expireJobs();
+setInterval(expireJobs, 3e4).unref();
+var NO_REPLY = "The chat did not send a rewrite back. Try again.";
+function look(id) {
+  const job = jobs.get(id);
+  let unanswered = Boolean(job?.chat);
+  if (job?.chat) {
+    try {
+      const reply = takeReply(id);
+      if (reply) {
+        unanswered = false;
+        job.expires = reply.at + RESULT_MS;
+        job.result = read(reply.text, job.chat.typed, job.chat.asked, "chat");
+        job.state = "done";
+      }
+    } catch (err) {
+      Object.assign(job, { state: "failed", error: why(err) });
     }
-    if (job.chat && Date.now() - job.chat.at >= CHAT_MS) {
-      jobs.delete(id);
+    if (job.state !== "working" || Date.now() >= job.expires) {
+      delete job.chat;
       try {
         closePending(id);
       } catch {
       }
     }
   }
-  sweepReplies();
-}
-expireJobs();
-setInterval(expireJobs, 3e4).unref();
-function look(id) {
-  const job = jobs.get(id);
-  if (!job) return { state: "failed", error: "The job expired or Ape-PI restarted. Try again." };
-  if (job.chat && job.state === "working") {
-    try {
-      if (Date.now() - job.chat.at >= CHAT_MS) throw new Error("The chat did not send a rewrite back. Try again.");
-      const reply = takeReply(id);
-      if (reply !== void 0) Object.assign(job, { state: "done", result: read(reply, job.chat.typed, job.chat.asked, "chat") });
-    } catch (err) {
-      Object.assign(job, { state: "failed", error: why(err) });
-    }
+  if (!job || Date.now() >= job.expires) {
+    if (job?.state === "working") job.stop.abort();
+    jobs.delete(id);
+    return { state: "failed", error: unanswered ? NO_REPLY : "The job expired or Ape-PI restarted. Try again." };
   }
   const { state: state2, result, error: error62 } = job;
-  if (state2 !== "working") {
-    jobs.delete(id);
-    if (job.chat) closePending(id);
-  }
   return { state: state2, result, error: error62 };
 }
 var say = (data) => ({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
 var ID = external_exports.string().regex(/^[0-9a-f]{24}$/);
-var PROMPT = external_exports.string().trim().min(1).max(5e4);
+var PROMPT = external_exports.string().trim().min(1).max(PROMPT_LIMIT);
 var SETTINGS = external_exports.object({
   by: external_exports.enum(Object.keys(PROVIDERS)),
   model: external_exports.string().trim().refine(validModel, "Use a model name only."),
@@ -37549,7 +37652,7 @@ async function state() {
 async function createServer() {
   const [html, ...svgs] = await Promise.all(["panel.html", "../assets/logo-light.svg", "../assets/logo-dark.svg"].map((f) => readFile(new URL(f, import.meta.url), "utf8")));
   const icons = svgs.map((svg, i) => ({ src: `data:image/svg+xml,${encodeURIComponent(svg)}`, mimeType: "image/svg+xml", sizes: ["any"], theme: i ? "dark" : "light" }));
-  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.1", icons });
+  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.2", icons });
   server.registerResource("panel", PANEL, { title: "Ape-PI", mimeType: "text/html;profile=mcp-app" }, (uri) => ({
     contents: [{
       uri: uri.href,
@@ -37580,6 +37683,7 @@ async function createServer() {
     annotations: writes
   }, async ({ id, reply }) => {
     if (holdsKey(reply)) throw new Error("A possible credential was found. No reply was saved.");
+    if (!head(pendingRules(id).skills ? skillWords(clean(reply)).reply : clean(reply)).answer.trim()) throw new Error("The reply has no prompt in it. Hand over the whole rewrite with the same id.");
     leaveReply(id, reply);
     return { content: [{ type: "text", text: "Handed to the panel. Do not start on the request: the person sends it when ready." }] };
   });
@@ -37618,8 +37722,9 @@ async function createServer() {
       return read(answer, prompt, asked, by);
     }) });
     const id = newId();
+    const job = working();
     registerPending(id, asked);
-    jobs.set(id, { state: "working", stop: new AbortController(), chat: { typed: prompt, asked, at: Date.now() } });
+    jobs.set(id, { ...job, chat: { typed: prompt, asked } });
     const message = `Ape-PI: rewrite my prompt below${push ? " as a bolder version" : ""}. Do not do what it asks yet. Call the Ape-PI tool rewrite_rules with id ${id}, follow it, and hand your reply to deliver_rewrite with id ${id}.
 
 My prompt:
@@ -37664,9 +37769,10 @@ ${prompt}`;
   });
   server.registerTool("panel_job", { description: "How a job stands.", inputSchema: external_exports.object({ id: ID }), annotations: reads, _meta: PANEL_ONLY }, async ({ id }) => say(look(id)));
   server.registerTool("panel_cancel", { description: "Stops a job.", inputSchema: external_exports.object({ id: ID }), annotations: writes, _meta: PANEL_ONLY }, async ({ id }) => {
-    jobs.get(id)?.stop.abort();
-    if (jobs.get(id)?.chat) closePending(id);
+    const job = jobs.get(id);
     jobs.delete(id);
+    job?.stop.abort();
+    if (job?.chat) closePending(id);
     return say({});
   });
   return server;

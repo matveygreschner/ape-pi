@@ -109,7 +109,7 @@ export const parts = (said: string) => said.split(/(?<=[.!?])\s+|\n+/).map(part 
 // What the typed prompt allows is worked out once, not again for every sentence of the rewrite.
 const limitsIn = (typed: string, answer: string, isAll: boolean) => {
   const isOwn = OWN.test(typed.replace(GOING, ' '))
-  const limits = [...(isOwn ? [] : [SHUT]), ...(isAll ? [...(SMALL.test(typed) ? [] : [SIZED]), HELD, ...(isOwn ? [] : [LEFT, KEPT])] : [])].filter(limit => !limit.test(typed))
+  const limits = [...(isOwn ? [] : [SHUT]), ...(isAll ? [...(SMALL.test(typed) ? [] : [SIZED]), ...(OWN_STOP.test(typed) ? [] : [HELD]), ...(isOwn ? [] : [LEFT, KEPT])] : [])].filter(limit => !limit.test(typed))
   const isBarred = isAll && !isOwn && !BARRED.test(typed)
 
   return parts(answer)
@@ -127,8 +127,8 @@ const STOPS = [
 ]
 // "If it is not stored, say so rather than guess" ends a job unbuilt. In an answer to a question it is honesty, so a question may have it.
 const NO_GUESS = /\bif\b[^\n]*\b(?:say so|tell me)\b[^\n]*\b(?:rather than|instead of|without|do not|don['’]?t) guess/i
-// The person asked to be asked, or set the condition for stopping.
-const OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b/i
+// The person asked to be asked, or set the condition for stopping. In doubt it counts as asked: a stop too many is seen, a dropped approval is not.
+const OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b|\bapprov(?:e[ds]?|al)\b|\b(?:my|our) (?:permission|go-ahead|sign-?off|consent)\b|\b(?:get|need|without|until|wait for) (?:my|our) (?:ok(?:ay)?|yes|confirmation)\b(?! (?:email|link|page|code|number))|\b(?:permission|sign-?off) (?:first|before)\b|\b(?:until|unless|once|after) (?:i|we)(?: have|['’]ve)? (?:(?:say|said|confirm(?:ed)?|agreed?|ok(?:ay)?(?:ed)?|sign(?:ed)? off)\b|(?:review(?:ed)?|check(?:ed)?)(?=\s*(?:[.,;!?)]|$|(?:it|this|that|them|the)\b)))/i
 const stopsIn = (typed: string, answer: string, kind: string) => (OWN_STOP.test(typed) ? [] : parts(answer).filter(said => !typed.includes(said) && (STOPS.some(stop => stop.test(said)) || (kind !== 'question' && NO_GUESS.test(said)))))
 /** The rewrite without its unasked stops and questions, for when the mend did not take them out. The sentence goes whole. */
 export const withoutStops = (typed: string, answer: string, kind: string) => stopsIn(typed, answer, kind).reduce((text, said) => {
@@ -451,7 +451,8 @@ export const judge = (r: Rewrite) => {
 
 // Keys and tokens as their issuers shape them. A prompt that holds one goes to no AI but the one it was typed for. A list of shapes is never complete.
 // shortcut: an fw_ key needs digits in two places, so code names like fw_getSha256OfImageBuffer pass; a rare key with one group is missed. Match the saved keys too if that matters.
-export const SECRETS = /\b(?:sk-(?:proj-|ant-|or-v1-|svcacct-)?(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{35}|gsk_[A-Za-z0-9]{32,}|xai-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|hf_[A-Za-z0-9]{30,}|csk-(?=[a-z]*[0-9])[a-z0-9]{32,}|fw_(?=[A-Za-z]*\d+[A-Za-z]+\d)[A-Za-z0-9]{20,}|tgp_v1_[A-Za-z0-9_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g
+// A credential in a header has no shape of its own, so the header's name gives it away. It needs a digit and is no YOUR_TOKEN, so examples pass.
+export const SECRETS = /\b(?:sk-(?:proj-|ant-|or-v1-|svcacct-)?(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{35}|gsk_[A-Za-z0-9]{32,}|xai-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|hf_[A-Za-z0-9]{30,}|csk-(?=[a-z]*[0-9])[a-z0-9]{32,}|fw_(?=[A-Za-z]*\d+[A-Za-z]+\d)[A-Za-z0-9]{20,}|tgp_v1_[A-Za-z0-9_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|(?:(?:[Bb]earer|BEARER)\s|(?:[Aa]uthorization|AUTHORIZATION)["']?\s*[:=]\s*["']?(?:[Tt]oken|TOKEN)\s|[Xx]-[Aa][Pp][Ii]-[Kk][Ee][Yy]["']?\s*[:=])\s*["']?(?![Yy]our[_-]|[A-Z][A-Z0-9]{0,11}(?:_[A-Z0-9]{1,11})+(?![\w.~+\/-]))(?=[A-Za-z._~+\/-]*\d)[\w.~+\/-]{20,}|(?:[Aa]uthorization|AUTHORIZATION)["']?\s*[:=]\s*["']?(?:[Bb]asic|BASIC)\s+(?![Yy]our[_-]|[A-Z][A-Z0-9]*_)(?=[a-z]*[A-Z0-9])[A-Za-z0-9+\/]{12,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g
 export const holdsKey = (text: string) => text.search(SECRETS) >= 0
 
 // A count only, for now: would a prompt be clear enough to send as typed? It needs a file, a path, `code` or a --flag, a word for what done looks like, and nothing that leans on the chat. English only; in doubt, no.

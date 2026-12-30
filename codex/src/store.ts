@@ -22,11 +22,14 @@ export type Saved = Settings & { refused: string[]; counts: Counts; since: strin
 export const validModel = (v: string) => /^[a-zA-Z0-9_./:+@-]{0,160}$/.test(v) && !holdsKey(v)
 const oneOf = <T extends string>(v: unknown, all: readonly T[], or: T) => (all.includes(v as T) ? (v as T) : or)
 /** Whatever the file holds, only values the panel knows come out of it. */
-export function load(): Saved {
+export function load(): Saved & { damaged?: boolean } {
   let v: Record<string, unknown> = {}
+  let damaged = false
   try {
     v = JSON.parse(readFileSync(FILE, 'utf8')) ?? {}
-  } catch {}
+  } catch (err) {
+    damaged = (err as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
   const counts: Counts = {}
   for (const [kind, ends] of Object.entries((v.counts as Counts) ?? {})) counts[kind] = Object.fromEntries(ENDS.map(e => [e, Number(ends?.[e]) || 0]))
 
@@ -35,7 +38,8 @@ export function load(): Saved {
     model: typeof v.model === 'string' && validModel(v.model) ? v.model : '',
     target: oneOf(v.target, Object.keys(TARGETS) as Target[], 'codex'),
     style: oneOf(v.style, Object.keys(STYLES), 'sharpen'),
-    skills: v.skills !== false,
+    skills: !damaged && v.skills !== false,
+    ...(damaged && { damaged }),
     refused: Array.isArray(v.refused) ? v.refused.filter(x => typeof x === 'string') : [],
     counts,
     since: typeof v.since === 'string' ? v.since : '',
@@ -43,9 +47,11 @@ export function load(): Saved {
 }
 export function save(change: Partial<Saved>) {
   mkdirSync(DIR, { recursive: true, mode: 0o700 })
-  const next = { ...load(), ...change }
+  const { damaged, ...saved } = load()
+  const next = { ...saved, ...change }
   // Whole or not at all: a write that is cut off leaves the old file.
   writeFileSync(`${FILE}.${process.pid}`, JSON.stringify(next), { mode: 0o600 })
+  if (damaged) renameSync(FILE, `${FILE}.damaged`)
   renameSync(`${FILE}.${process.pid}`, FILE)
 
   return next
@@ -59,6 +65,7 @@ export function count(kind: string, end: End) {
 // The panel and chat may use different server processes. Only the initiating
 // panel creates a mailbox. The original prompt stays in that process.
 export const CHAT_MS = 5 * 60_000
+export const RESULT_MS = 60 * 60_000
 const mailbox = (id: string) => join(REPLIES, `${id}.pending`)
 export function registerPending(id: string, { target, style, push, skills, narrow }: Asked) {
   mkdirSync(REPLIES, { recursive: true, mode: 0o700 })
@@ -85,9 +92,12 @@ export function leaveReply(id: string, reply: string) {
   }
 }
 export function takeReply(id: string) {
-  pendingRules(id)
-  if (!statSync(join(mailbox(id), 'ready'), { throwIfNoEntry: false })) return undefined
-  return readFileSync(join(mailbox(id), 'answer'), 'utf8')
+  const ready = statSync(join(mailbox(id), 'ready'), { throwIfNoEntry: false })
+  if (!ready) {
+    pendingRules(id)
+    return undefined
+  }
+  return { at: ready.mtimeMs, text: readFileSync(join(mailbox(id), 'answer'), 'utf8') }
 }
 export function closePending(id: string) {
   rmSync(mailbox(id), { recursive: true, force: true })
@@ -104,6 +114,8 @@ export function sweepReplies() {
     try {
       const request = name.endsWith('.pending') ? statSync(join(path, 'request'), { throwIfNoEntry: false }) : undefined
       if (Date.now() - (request ?? statSync(path)).mtimeMs < CHAT_MS) continue
+      const ready = request && statSync(join(path, 'ready'), { throwIfNoEntry: false })
+      if (ready && Date.now() - ready.mtimeMs < RESULT_MS) continue
       if (name.endsWith('.pending')) closePending(name.slice(0, 24))
       else rmSync(path, { force: true }) // Legacy single-file replies.
     } catch {}

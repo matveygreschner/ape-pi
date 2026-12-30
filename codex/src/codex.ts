@@ -34,22 +34,36 @@ async function findCodex() {
   return found
 }
 
-export async function codexStatus(): Promise<'ok' | 'signed-out' | 'missing'> {
-  const bin = await findCodex()
-  if (!bin) return 'missing'
+/** Runs Codex, or answers nothing when it is not on this computer. One that was moved or removed since it was found is looked for once more. */
+async function runCodex(args: string[], stdin: string, ms: number, signal?: AbortSignal) {
+  for (let tries = 0; tries < 2; tries++) {
+    const bin = await findCodex()
+    if (!bin) return undefined
+    try {
+      return await run(bin, args, stdin, ms, signal)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      found = undefined
+    }
+  }
+  return undefined
+}
 
-  return (await run(bin, ['login', 'status'], '', 10_000).catch(() => undefined))?.code === 0 ? 'ok' : 'signed-out'
+export async function codexStatus(): Promise<'ok' | 'signed-out' | 'missing'> {
+  const done = await runCodex(['login', 'status'], '', 10_000).catch(() => ({ code: -1 }))
+  if (!done) return 'missing'
+
+  return done.code === 0 ? 'ok' : 'signed-out'
 }
 
 /** One answer. No shell, web or plugins, and no project folder: Codex gets this text only. */
 export async function askCodex(system: string, text: string, signal?: AbortSignal, ms = CODEX_MS) {
-  const bin = await findCodex()
-  if (!bin) throw new Error('Codex was not found on this computer. Pick "This chat" instead.')
-  const done = await run(bin, [
+  const done = await runCodex([
     'exec', '-s', 'read-only', '--ephemeral', '--color', 'never', '--skip-git-repo-check',
     '--ignore-user-config', '--ignore-rules', '--disable', 'shell_tool', '--disable', 'unified_exec',
     '--disable', 'view_image', '--disable', 'apps', '-c', 'web_search="disabled"', '-',
   ], `${system}\n\nThe prompt:\n\n${text}`, ms, signal)
+  if (!done) throw new Error('Codex was not found on this computer. Pick "This chat" instead.')
   if (done.code !== 0) throw new Error('Codex gave no answer. It may be signed out, out of usage for now, or too slow. Try again, or pick "This chat".')
 
   return done.out

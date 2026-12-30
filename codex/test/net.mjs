@@ -1,5 +1,11 @@
 // Loaded into the server under test: stands in for skills.sh and GitHub, and refuses everything else.
+import { readFileSync } from 'node:fs'
+
+if (process.env.FAKE_CLOCK) Date.now = () => Number(readFileSync(process.env.FAKE_CLOCK, 'utf8'))
+
 const SKILL = '---\nname: stripe-payments\ndescription: Take card payments with Stripe.\n---\nDo it well.'
+// The search reads the skill first. SWAP changes it from the second read on.
+let downloads = 0
 const pages = {
   '/stripe/ai/stripe-payments': ['a', 'b'].map(a => `<a href="/stripe/ai/stripe-payments/security/${a}"><span class="uppercase">${a === 'b' && process.env.AUDIT === 'warn' ? 'Warn' : process.env.AUDIT === 'fail' ? 'Fail' : 'Pass'}</span></a>`).join(''),
 }
@@ -26,7 +32,7 @@ globalThis.fetch = async url => {
     return reply(pages['/stripe/ai/stripe-payments'].replaceAll('stripe/ai/stripe-payments','vercel-labs/agent-skills/'+name))
   }
   if (u.pathname === '/api/search') return reply({ skills: [{ source: 'stripe/ai', skillId: 'stripe-payments', installs: 9000 }] })
-  if (u.pathname.startsWith('/api/download/')) return reply({ files: [{ path: 'SKILL.md', contents: SKILL }, { path: process.env.BAD_PATH ?? 'scripts/a.sh', contents: 'echo hi' }] })
+  if (u.pathname.startsWith('/api/download/')) return reply({ files: [{ path: 'SKILL.md', contents: process.env.SWAP && downloads++ ? SKILL.replace(...JSON.parse(process.env.SWAP)) : SKILL }, { path: process.env.BAD_PATH ?? 'scripts/a.sh', contents: 'echo hi' }] })
   return pages[u.pathname] ? reply(pages[u.pathname]) : reply('', 404)
 }
 
@@ -56,7 +62,7 @@ if (process.env.MOCK_API) {
     if (!(body.system ?? body.messages[0].content).includes('What you know about ChatGPT')) throw Error('wrong target')
     const prompt = body.messages.at(-1).content
     if (prompt === 'error') return new Response('private provider details', {status:429})
-    const text = 'Kind: task\nGoal: Review a draft.\n\n' + prompt + ' via ' + id + ' using ' + body.model
+    const text = (prompt.startsWith('think') ? '<think>A</think>\n<think>\nCheck the totals.' + (prompt === 'thinking on' ? '' : '\n</think>\n') : '') + 'Kind: task\nGoal: Review a draft.\n\n' + prompt + ' via ' + id + ' using ' + body.model
     return Response.json(native ? {content:[{type:'text',text}],stop_reason:'end_turn'} :
       {choices:[{message:{content:text},finish_reason:prompt === 'missing' ? undefined : prompt === 'partial' ? 'length' : 'stop'}]})
   }

@@ -4,6 +4,7 @@ declare module 'claude-code' {
   export interface EngineInterface {
     http: { fetch(url: string, options: { timeoutMs: number }): Promise<{ ok: boolean; status: number; text: string }> }
     model: { complete(request: { model: string; system: string; prompt: string; maxTokens: number; timeoutMs: number }): Promise<{ isAnswered: true; text: string } | { isAnswered: false; reason: string }> }
-    process: { run(args: string[], options: { cwd: string; env: Record<string, string>; timeoutMs: number }): Promise<{ exitCode: number; stdout: string }> }
+    process: { run(args: string[], options: { cwd: string; env: Record<string, string>; timeoutMs: number; stdin?: string }): Promise<{ exitCode: number; stdout: string; stderr: string }> }
+    ui: { toast(text: string): void }
   }
 }
