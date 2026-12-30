@@ -9,6 +9,7 @@ import { STYLES } from '@hooks/instructions'
 import { TARGETS, type Asked, type Target } from './words'
 
 // Settings, refused skills and plain counts, in one small file on this computer. No prompt or rewrite is kept in it.
+// Windows ignores the file modes below. There the files get the access rules of the person's own user folder.
 export const DIR = process.env.APE_PI_HOME || join(homedir(), '.ape-pi-panel')
 const FILE = join(DIR, 'panel.json')
 const REPLIES = join(DIR, 'replies')

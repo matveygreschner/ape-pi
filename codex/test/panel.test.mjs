@@ -2,15 +2,16 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { temp } from './temp.mjs'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 
-const ROOT = new URL('..', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 /** The built server, started as the app starts it, with a home folder of its own and no real Codex or network. */
 async function open(t, env = {}, home = temp('ape-panel-')) {
   const client = new Client({ name: 'test', version: '1' })
-  await client.connect(new StdioClientTransport({ command: 'node', args: ['--import', './test/net.mjs', 'dist/server.js'], cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, APE_PI_CODEX: `${ROOT}dev/fake-codex.mjs`, ...env } }))
+  await client.connect(new StdioClientTransport({ command: 'node', args: ['--import', './test/net.mjs', 'dist/server.js'], cwd: ROOT, env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, APE_PI_CODEX: `${ROOT}dev/fake-codex.mjs`, ...env } }))
   t.after(() => client.close())
   const raw = (name, args = {}) => client.callTool({ name, arguments: args })
   const call = async (name, args) => (await raw(name, args)).structuredContent
@@ -290,7 +291,7 @@ test('the packaged server forwards exactly the declared provider variables', asy
   const {available} = await call('panel_state')
   const names = available.filter(x => !['chat','codex','lmstudio','ollama','kilo'].includes(x))
   const manifest = JSON.parse(readFileSync(join(ROOT,'release/plugins/ape-pi/.mcp.json'),'utf8'))
-  assert.deepEqual(manifest.mcpServers['ape-pi'].env_vars, [...names.map(x => 'APE_PI_' + x.toUpperCase() + '_API_KEY'),'APE_PI_ENABLE_KILO'])
+  assert.deepEqual(manifest.mcpServers['ape-pi'].env_vars, [...names.map(x => 'APE_PI_' + x.toUpperCase() + '_API_KEY'),'APE_PI_ENABLE_KILO', 'CODEX_INSTALL_DIR'])
 })
 
 test('chat discovery ranks original, overlapping and partial results with no install handles', async t => {

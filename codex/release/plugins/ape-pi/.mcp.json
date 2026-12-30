@@ -23,7 +23,8 @@
         "APE_PI_COHERE_API_KEY",
         "APE_PI_SAMBANOVA_API_KEY",
         "APE_PI_ZAI_API_KEY",
-        "APE_PI_ENABLE_KILO"
+        "APE_PI_ENABLE_KILO",
+        "CODEX_INSTALL_DIR"
       ]
     }
   }

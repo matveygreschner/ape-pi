@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Builds dist/: one server file and one page, with everything in them, so an install needs no npm.
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { build } from 'esbuild'
 
 // Local snapshot of the shared Ape-PI rules, artwork and skill search.
-const HOOKS = new URL(process.env.APE_PI_HOOKS ?? './shared/hooks', import.meta.url).pathname
+const HOOKS = resolve(process.env.APE_PI_HOOKS ?? 'shared/hooks')
 const { version } = JSON.parse(await readFile('.codex-plugin/plugin.json', 'utf8'))
 const shared = { bundle: true, format: 'esm', target: 'es2023', alias: { '@hooks': HOOKS }, define: { VERSION: JSON.stringify(version) }, legalComments: 'inline', logLevel: 'warning' }
 

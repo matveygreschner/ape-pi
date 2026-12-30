@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { findSkill as find, installSkill as install, skillPage, warningPage } from '@hooks/skills'
 import { parseLookup, discover } from './discovery'
 import { holdsKey } from '@hooks/criteria'
+import { badOnWindows } from '@hooks/windows'
 
 // The search, the bars a skill has to pass and the pick are the Claude Code plugin's own code (hooks/skills.ts). This file gives that code what it asks its
 // engine for, with local name matching, and puts the skill where Codex and the ChatGPT desktop app read skills.
@@ -79,20 +80,20 @@ export async function findSkill(prompt: string, words: string, refused: readonly
 const MOST_FILES = 200
 const MOST_CHARS = 5_000_000
 /** The files skills.sh holds for a skill, checked. Its audits are about these, so they are written as they are and no installer is run. */
-export function checkFiles(files: unknown, name: string): { path: string; contents: string }[] {
+export function checkFiles(files: unknown, name: string, windows = process.platform === 'win32'): { path: string; contents: string }[] {
   if (!Array.isArray(files) || files.length === 0 || files.length > MOST_FILES) throw new Error('bad list')
   let size = 0
   for (const f of files) {
     if (typeof f?.path !== 'string' || typeof f.contents !== 'string') throw new Error('bad file')
     size += f.contents.length
     // Plain relative paths only: no "..", no root, no drive, no backslash, no control character.
-    if (f.path.length > 300 || /[\\:\u0000-\u001f]/.test(f.path) || f.path.split('/').some((part: string) => part === '' || part === '.' || part === '..')) throw new Error('bad path')
+    if (f.path.length > 300 || /[\\:\u0000-\u001f]/.test(f.path) || f.path.split('/').some((part: string) => part === '' || part === '.' || part === '..' || (windows && badOnWindows(part)))) throw new Error('bad path')
   }
   // It has to be the skill that was offered: skills.sh can hand out another one since the search.
   const [before, front, body] = (files.find(f => f.path === 'SKILL.md')?.contents ?? '').split(/^---[ \t]*\r?$/m, 3)
   const names = front?.match(/^["']?name["']?[ \t]*:.*$/gm) ?? []
   const own = names.length === 1 && /^name:[ \t]*(["']?)([\w-]+)\1[ \t]*\r?$/.exec(names[0]!)?.[2]
-  if (size > MOST_CHARS || before !== '' || body === undefined || own !== name) throw new Error('bad skill')
+  if (size > MOST_CHARS || before !== '' || body === undefined || own !== name || (windows && badOnWindows(name))) throw new Error('bad skill')
 
   return files
 }

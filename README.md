@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Claude Code version 0.7.4" src="https://img.shields.io/badge/Claude%20Code-0.7.4-1d1d1f">
-  <img alt="ChatGPT and Codex version 0.3.2" src="https://img.shields.io/badge/ChatGPT%20%2B%20Codex-0.3.2-1d1d1f">
+  <img alt="ChatGPT and Codex version 0.3.3" src="https://img.shields.io/badge/ChatGPT%20%2B%20Codex-0.3.3-1d1d1f">
   <img alt="AGPL-3.0 license" src="https://img.shields.io/badge/license-AGPL--3.0-1d1d1f">
 </p>
 
@@ -25,7 +25,7 @@ There are two versions. Pick the one for the app you type in. You can have both.
 | Claude Code: terminal, desktop app or IDE | [Claude Code version](#claude-code) | A row above the prompt box | Git |
 | ChatGPT or Codex in the ChatGPT desktop app | [ChatGPT and Codex version](#codex) | A panel beside the chat | Git, and Node.js 22 or newer |
 
-The ChatGPT and Codex version has been tried on a Mac only. It does not work on the ChatGPT website or on a phone.
+The ChatGPT and Codex version has been tried on a Mac. On Windows, starting the panel, finding Codex and saving a skill passed on test machines, but nobody has tried it inside the ChatGPT app there yet. It does not work on the ChatGPT website or on a phone.
 
 ### Claude Code
 
@@ -110,7 +110,7 @@ Quit and reopen the app after each one.
 
 </details>
 
-No Git? [Download the ZIP](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.2/Ape-PI-Codex-0.3.2.zip) and follow the [ZIP steps](codex/README.md#install). That page also covers other AIs and what leaves your computer.
+No Git? [Download the ZIP](https://github.com/matveygreschner/ape-pi/releases/download/codex-v0.3.3/Ape-PI-Codex-0.3.3.zip) and follow the [ZIP steps](codex/README.md#install). That page also covers other AIs and what leaves your computer.
 
 ## How it works in Claude Code
 

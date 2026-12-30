@@ -36437,8 +36437,8 @@ var fits = (all, t, i) => i >= 0 && all.startsWith(t, i) && !(t.endsWith("/") ? 
 var seenIn = (all) => {
   const at = /* @__PURE__ */ new Map();
   for (const m of all.matchAll(/\w+/g)) {
-    const places2 = at.get(m[0]);
-    if (places2) places2.push(m.index);
+    const places3 = at.get(m[0]);
+    if (places3) places3.push(m.index);
     else at.set(m[0], [m.index]);
   }
   return { all, at };
@@ -36451,15 +36451,15 @@ var short = () => {
   return void 0;
 };
 var holds = ({ all, at }, t) => {
-  let places2;
+  let places3;
   let shift = 0;
   for (const m of t.matchAll(/\w+/g)) {
     const here = at.get(m[0]);
     if (!here) return false;
-    if (!places2 || here.length < places2.length) [places2, shift] = [here, m.index];
+    if (!places3 || here.length < places3.length) [places3, shift] = [here, m.index];
   }
   const cost = 1 + (t.length >> 6);
-  if (!places2) {
+  if (!places3) {
     const per = (64 + t.length) / 4096;
     if (looks + all.length * per > LOOKS) return short();
     for (let from = 0; ; ) {
@@ -36470,7 +36470,7 @@ var holds = ({ all, at }, t) => {
       from = i + 1;
     }
   }
-  for (const place of places2) {
+  for (const place of places3) {
     if ((looks += cost) > LOOKS) return short();
     if (fits(all, t, place - shift)) return true;
   }
@@ -37013,13 +37013,50 @@ async function askApi(id, model, system, prompt, stop) {
 
 // src/codex.ts
 import { spawn } from "node:child_process";
-var PLACES = process.env.APE_PI_CODEX ? [process.env.APE_PI_CODEX] : ["codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"];
+import { readdirSync, statSync } from "node:fs";
+
+// shared/hooks/windows.ts
+async function onWindows($) {
+  try {
+    return (await $.session.info()).platform === "windows";
+  } catch {
+    return false;
+  }
+}
+var badOnWindows = (part) => part.length > 255 || /[. ]$|[<>:"|?*]|^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³]) *(?:\.|$)/i.test(part);
+var isFull = (dir = "") => /^(?:[a-z]:[\\/]|\\\\)/i.test(dir);
+var appBuilds = (local2) => `${local2}\\OpenAI\\Codex\\bin`;
+var isBuild = (name) => /^[0-9a-f]{8,64}$/i.test(name);
+function codexOnWindows({ path = "", local: local2, roaming, installed: installed2 }, builds) {
+  const dirs = path.split(";").map((d) => d.trim().replace(/^"|"$/g, "")).filter(isFull).map((d) => d.replace(/[\\/]+$/, ""));
+  const npm = [...isFull(roaming) ? [`${roaming}\\npm`] : [], ...dirs].flatMap((d) => [["x64", "x86_64"], ["arm64", "aarch64"]].flatMap(([arch, cpu]) => [`codex\\node_modules\\@openai\\codex-win32-${arch}`, `codex-win32-${arch}`, "codex"].map((pkg) => `${d}\\node_modules\\@openai\\${pkg}\\vendor\\${cpu}-pc-windows-msvc\\bin\\codex.exe`)));
+  return [.../* @__PURE__ */ new Set([
+    ...local2 && isFull(local2) ? builds.filter(isBuild).map((b) => `${appBuilds(local2)}\\${b}\\codex.exe`) : [],
+    ...installed2 && isFull(installed2) ? [`${installed2.replace(/[\\/]+$/, "")}\\codex.exe`] : [],
+    ...isFull(local2) ? [`${local2}\\Programs\\OpenAI\\Codex\\bin\\codex.exe`] : [],
+    ...dirs.map((d) => `${d}\\codex.exe`),
+    ...npm
+  ])];
+}
+
+// src/codex.ts
+var MAC = ["codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"];
+var places = () => process.env.APE_PI_CODEX ? [process.env.APE_PI_CODEX] : process.platform === "win32" ? onWindows2() : MAC;
+function onWindows2({ PATH: path, LOCALAPPDATA: local2, APPDATA: roaming, CODEX_INSTALL_DIR: installed2 } = process.env) {
+  let builds = [];
+  try {
+    const at = (b) => statSync(`${appBuilds(local2)}\\${b}\\codex.exe`, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (local2) builds = readdirSync(appBuilds(local2), { withFileTypes: true }).filter((b) => b.isDirectory()).map((b) => ({ b: b.name, at: at(b.name) })).sort((x, y) => y.at - x.at).map((x) => x.b);
+  } catch {
+  }
+  return codexOnWindows({ path, local: local2, roaming, installed: installed2 }, builds);
+}
 var MOST = 4e5;
 var CODEX_MS = 9e4;
 function run(bin, args, stdin, ms, signal) {
   return new Promise((resolve, reject) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^APE_PI_.*_API_KEY$/i.test(k)));
-    const child = spawn(bin, args, { env, cwd: "/", stdio: ["pipe", "pipe", "ignore"], timeout: ms, ...signal ? { signal } : {} });
+    const child = spawn(bin, args, { env, cwd: "/", windowsHide: true, stdio: ["pipe", "pipe", "ignore"], timeout: ms, ...signal ? { signal } : {} });
     let out = "";
     child.stdout.setEncoding("utf8").on("data", (s) => {
       out += s;
@@ -37034,8 +37071,9 @@ function run(bin, args, stdin, ms, signal) {
 }
 var found;
 async function findCodex() {
-  for (const bin of PLACES) if (!found && await run(bin, ["--version"], "", 1e4).then((r) => r.code === 0, () => false)) found = bin;
-  return found;
+  if (found) return found;
+  for (const bin of places()) if (await run(bin, ["--version"], "", 1e4).then((r) => r.code === 0, () => false)) return found = bin;
+  return void 0;
 }
 async function runCodex(args, stdin, ms, signal) {
   for (let tries = 0; tries < 2; tries++) {
@@ -37055,29 +37093,30 @@ async function codexStatus() {
   if (!done) return "missing";
   return done.code === 0 ? "ok" : "signed-out";
 }
+var EXEC = [
+  "exec",
+  "-s",
+  "read-only",
+  "--ephemeral",
+  "--color",
+  "never",
+  "--skip-git-repo-check",
+  "--ignore-user-config",
+  "--ignore-rules",
+  "--disable",
+  "shell_tool",
+  "--disable",
+  "unified_exec",
+  "--disable",
+  "view_image",
+  "--disable",
+  "apps",
+  "-c",
+  'web_search="disabled"',
+  "-"
+];
 async function askCodex(system, text, signal, ms = CODEX_MS) {
-  const done = await runCodex([
-    "exec",
-    "-s",
-    "read-only",
-    "--ephemeral",
-    "--color",
-    "never",
-    "--skip-git-repo-check",
-    "--ignore-user-config",
-    "--ignore-rules",
-    "--disable",
-    "shell_tool",
-    "--disable",
-    "unified_exec",
-    "--disable",
-    "view_image",
-    "--disable",
-    "apps",
-    "-c",
-    'web_search="disabled"',
-    "-"
-  ], `${system}
+  const done = await runCodex(EXEC, `${system}
 
 The prompt:
 
@@ -37089,7 +37128,7 @@ ${text}`, ms, signal);
 
 // src/skills.ts
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync as readdirSync2, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -37201,7 +37240,7 @@ ${left.map((s, i2) => `${i2 + 1}. ${s.name}: ${s.about}`).join("\n")}`);
   return void 0;
 }
 var MIB = 1024 * 1024;
-function checkFiles(files, name) {
+function checkFiles(files, name, windows) {
   if (!Array.isArray(files) || files.length > 500) return false;
   const paths = /* @__PURE__ */ new Set();
   const encoder = new TextEncoder();
@@ -37210,6 +37249,7 @@ function checkFiles(files, name) {
     if (typeof file2?.path !== "string" || typeof file2.contents !== "string") return false;
     const { path, contents } = file2;
     if (path.length > 255 || path.split("/").some((part) => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) return false;
+    if (windows && path.split("/").some(badOnWindows)) return false;
     if (paths.has(path.toLowerCase()) || contents.length > MIB || contents.includes("\0")) return false;
     paths.add(path.toLowerCase());
     const bytes = encoder.encode(contents).length;
@@ -37228,7 +37268,7 @@ trap 'rm -rf "$t"' EXIT
 trap 'exit 73' HUP INT TERM
 p="$t/skills/$2"
 if [ -n "$1" ]; then
-  XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx -y ${INSTALLER} add "$1" --skill "$2" --agent claude-code -g -y </dev/null >&2 || exit 73
+  XDG_STATE_HOME="$t" CLAUDE_CONFIG_DIR="$t" npx -y ${INSTALLER} add "$1" --skill "$2" --agent claude-code -g -y --copy </dev/null >&2 || exit 73
 else
   shift 2
   for path do
@@ -37243,12 +37283,69 @@ fi
 mv -n "$p" "$c/skills/" || exit 73
 [ -e "$p" ] && exit 71
 printf %s "$d/SKILL.md"`;
+var INSTALL_ON_WINDOWS = String.raw`const fs = require('fs'), { join, dirname, delimiter } = require('path'), { spawn, spawnSync } = require('child_process')
+const [source, name] = process.argv.slice(1)
+const c = process.env.CLAUDE_CONFIG_DIR || join(require('os').homedir(), '.claude')
+const d = join(c, 'skills', name)
+const has = f => !!fs.lstatSync(f, { throwIfNoEntry: false })
+let t
+// Ends what npx started too, so nothing is written after the folder is gone.
+const run = (args, env) => new Promise(done => {
+  const child = spawn(process.execPath, args, { env, stdio: ['ignore', 2, 2], windowsHide: true })
+  let stop
+  const end = code => { clearTimeout(stop); done(code) }
+  stop = setTimeout(() => {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 })
+    child.kill()
+    // One that cannot be ended is not waited for.
+    stop = setTimeout(() => { child.unref(); end(1) }, 3000)
+  }, 100000)
+  child.on('error', () => end(1)).on('close', end)
+})
+async function install() {
+  if (has(d)) return 71
+  const npx = [dirname(process.execPath), ...(process.env.PATH || '').split(delimiter)].filter(Boolean).map(p => join(p, 'node_modules/npm/bin/npx-cli.js')).find(has)
+  if (source && (!npx || spawnSync('git', ['--version'], { windowsHide: true }).status !== 0)) return 72
+  fs.mkdirSync(join(c, 'skills'), { recursive: true })
+  t = fs.mkdtempSync(join(c, '.ape-pi-skill.'))
+  const p = join(t, 'skills', name)
+  if (source) {
+    const args = [npx, '-y', '${INSTALLER}', 'add', source, '--skill', name, '--agent', 'claude-code', '-g', '-y', '--copy']
+    if (await run(args, { ...process.env, XDG_STATE_HOME: t, CLAUDE_CONFIG_DIR: t }) !== 0) return 73
+  } else {
+    for (const { path, contents } of JSON.parse(fs.readFileSync(0, 'utf8'))) {
+      fs.mkdirSync(dirname(join(p, path)), { recursive: true })
+      fs.writeFileSync(join(p, path), contents, { flag: 'wx' })
+    }
+  }
+  const main = join(p, 'SKILL.md')
+  if (!has(p) || !fs.lstatSync(p).isDirectory() || !has(main) || !fs.statSync(main).isFile()) return 73
+  if (has(d)) return 71
+  // Windows refuses to rename a folder onto one that is there, so an install that won meanwhile stays.
+  try {
+    fs.renameSync(p, d)
+  } catch {
+    return has(d) ? 71 : 73
+  }
+  fs.writeSync(1, join(d, 'SKILL.md'))
+  return 0
+}
+install().catch(err => (console.error(err), 73)).then(code => {
+  process.exitCode = code
+  // A file another program still holds stays behind. The skill is in place all the same.
+  try {
+    if (t) fs.rmSync(t, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch {}
+})`;
 var EXISTS = "You already have a skill with that name, so nothing was changed.";
 async function installSkill($, s) {
   const warning = await auditOf($, s.source, s.name).catch(() => void 0);
   if (warning === void 0 || warning && warning !== s.warning) throw new Error("Its safety check no longer passes or could not be read, so nothing was downloaded.");
+  const windows = await onWindows($);
+  if (windows && badOnWindows(s.name)) throw new Error("Windows does not allow a folder with this name, so nothing was downloaded.");
   const run2 = async (args, stdin2) => {
-    const done = await $.process.run(["/bin/sh", "-c", INSTALL, "sh", ...args], { cwd: "/", env: { DISABLE_TELEMETRY: "1" }, timeoutMs: 12e4, stdin: stdin2 }).catch(() => void 0);
+    const done = await $.process.run([...windows ? ["node", "-e", INSTALL_ON_WINDOWS, "--"] : ["/bin/sh", "-c", INSTALL, "sh"], ...args], { cwd: "/", env: { DISABLE_TELEMETRY: "1" }, timeoutMs: 12e4, stdin: stdin2 }).catch(() => void 0);
+    if (windows && !done && !await $.process.run(["node", "--version"], { cwd: "/" }).catch(() => void 0)) throw new Error("On Windows, Get skill needs Node.js. Install it from nodejs.org, restart Claude Code and try again.");
     if (done?.exitCode === 71) throw new Error(EXISTS);
     return done;
   };
@@ -37259,9 +37356,9 @@ async function installSkill($, s) {
   const copy = await get($, `${SITE}/api/download/${s.source}/${s.name}`).catch(() => void 0);
   if (!copy) throw new Error("Neither the installer nor skills.sh could deliver the skill. Try again.");
   const files = copy.files;
-  if (!checkFiles(files, s.name)) throw new Error("The copy on skills.sh did not pass the file checks.");
-  const stdin = files.map((f) => f.contents.replace(/\\/g, "\\\\").replace(/\n/g, "\\n") + "\n").join("");
-  const saved = await run2(["", s.name, ...files.map((f) => f.path)], stdin);
+  if (!checkFiles(files, s.name, windows)) throw new Error("The copy on skills.sh did not pass the file checks.");
+  const stdin = windows ? JSON.stringify(files) : files.map((f) => f.contents.replace(/\\/g, "\\\\").replace(/\n/g, "\\n") + "\n").join("");
+  const saved = await run2(["", s.name, ...windows ? [] : files.map((f) => f.path)], stdin);
   if (saved?.exitCode !== 0 || !saved.stdout) throw new Error("The download did not finish. Try again.");
   $.ui.toast(`Only the text files for ${s.name} were saved from skills.sh. Fonts or images may be missing.`);
   return saved.stdout;
@@ -37271,8 +37368,8 @@ var warningPage = (s) => `${skillPage(s)}/security/${s.warning}`;
 
 // src/skills.ts
 var mine = () => join(homedir(), ".agents", "skills");
-var places = () => [mine(), join(process.env.CODEX_HOME || join(homedir(), ".codex"), "skills")];
-var installed = () => places().flatMap((dir) => existsSync(dir) ? readdirSync(dir) : []);
+var places2 = () => [mine(), join(process.env.CODEX_HOME || join(homedir(), ".codex"), "skills")];
+var installed = () => places2().flatMap((dir) => existsSync(dir) ? readdirSync2(dir) : []);
 async function fetchText(url2, { timeoutMs = 5e3, signal } = {}) {
   const timeout = AbortSignal.timeout(timeoutMs);
   const res = await fetch(url2, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
@@ -37329,18 +37426,18 @@ async function findSkill2(prompt, words, refused, signal) {
 }
 var MOST_FILES = 200;
 var MOST_CHARS = 5e6;
-function checkFiles2(files, name) {
+function checkFiles2(files, name, windows = process.platform === "win32") {
   if (!Array.isArray(files) || files.length === 0 || files.length > MOST_FILES) throw new Error("bad list");
   let size = 0;
   for (const f of files) {
     if (typeof f?.path !== "string" || typeof f.contents !== "string") throw new Error("bad file");
     size += f.contents.length;
-    if (f.path.length > 300 || /[\\:\u0000-\u001f]/.test(f.path) || f.path.split("/").some((part) => part === "" || part === "." || part === "..")) throw new Error("bad path");
+    if (f.path.length > 300 || /[\\:\u0000-\u001f]/.test(f.path) || f.path.split("/").some((part) => part === "" || part === "." || part === ".." || windows && badOnWindows(part))) throw new Error("bad path");
   }
   const [before, front, body] = (files.find((f) => f.path === "SKILL.md")?.contents ?? "").split(/^---[ \t]*\r?$/m, 3);
   const names = front?.match(/^["']?name["']?[ \t]*:.*$/gm) ?? [];
   const own3 = names.length === 1 && /^name:[ \t]*(["']?)([\w-]+)\1[ \t]*\r?$/.exec(names[0])?.[2];
-  if (size > MOST_CHARS || before !== "" || body === void 0 || own3 !== name) throw new Error("bad skill");
+  if (size > MOST_CHARS || before !== "" || body === void 0 || own3 !== name || windows && badOnWindows(name)) throw new Error("bad skill");
   return files;
 }
 var UNFIT = "The copy on skills.sh did not pass the file checks, so nothing was saved.";
@@ -37389,7 +37486,7 @@ async function installSkill2(s) {
 }
 
 // src/store.ts
-import { mkdirSync as mkdirSync2, readFileSync, readdirSync as readdirSync2, renameSync as renameSync2, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdirSync as mkdirSync2, readFileSync, readdirSync as readdirSync3, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { join as join2 } from "node:path";
 
@@ -37522,7 +37619,7 @@ function leaveReply(id, reply) {
   }
 }
 function takeReply(id) {
-  const ready2 = statSync(join2(mailbox(id), "ready"), { throwIfNoEntry: false });
+  const ready2 = statSync2(join2(mailbox(id), "ready"), { throwIfNoEntry: false });
   if (!ready2) {
     pendingRules(id);
     return void 0;
@@ -37535,7 +37632,7 @@ function closePending(id) {
 function sweepReplies() {
   let names;
   try {
-    names = readdirSync2(REPLIES);
+    names = readdirSync3(REPLIES);
   } catch {
     return;
   }
@@ -37543,9 +37640,9 @@ function sweepReplies() {
     if (!/^[a-f0-9]{24}(?:\.pending|\.part)?$/.test(name)) continue;
     const path = join2(REPLIES, name);
     try {
-      const request = name.endsWith(".pending") ? statSync(join2(path, "request"), { throwIfNoEntry: false }) : void 0;
-      if (Date.now() - (request ?? statSync(path)).mtimeMs < CHAT_MS) continue;
-      const ready2 = request && statSync(join2(path, "ready"), { throwIfNoEntry: false });
+      const request = name.endsWith(".pending") ? statSync2(join2(path, "request"), { throwIfNoEntry: false }) : void 0;
+      if (Date.now() - (request ?? statSync2(path)).mtimeMs < CHAT_MS) continue;
+      const ready2 = request && statSync2(join2(path, "ready"), { throwIfNoEntry: false });
       if (ready2 && Date.now() - ready2.mtimeMs < RESULT_MS) continue;
       if (name.endsWith(".pending")) closePending(name.slice(0, 24));
       else rmSync2(path, { force: true });
@@ -37555,7 +37652,7 @@ function sweepReplies() {
 }
 
 // src/server.ts
-var PANEL = `ui://ape-pi/panel-${"0.3.2"}`;
+var PANEL = `ui://ape-pi/panel-${"0.3.3"}`;
 var jobs = /* @__PURE__ */ new Map();
 var offered = /* @__PURE__ */ new Map();
 var newId = () => randomBytes2(12).toString("hex");
@@ -37652,7 +37749,7 @@ async function state() {
 async function createServer() {
   const [html, ...svgs] = await Promise.all(["panel.html", "../assets/logo-light.svg", "../assets/logo-dark.svg"].map((f) => readFile(new URL(f, import.meta.url), "utf8")));
   const icons = svgs.map((svg, i) => ({ src: `data:image/svg+xml,${encodeURIComponent(svg)}`, mimeType: "image/svg+xml", sizes: ["any"], theme: i ? "dark" : "light" }));
-  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.2", icons });
+  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.3", icons });
   server.registerResource("panel", PANEL, { title: "Ape-PI", mimeType: "text/html;profile=mcp-app" }, (uri) => ({
     contents: [{
       uri: uri.href,
