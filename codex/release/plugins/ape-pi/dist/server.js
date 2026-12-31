@@ -36478,7 +36478,6 @@ var holds = ({ all, at }, t) => {
 };
 var SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:(?:to|inside|within)\b|in `?[\w/-]*\w\.\w)/i;
 var KEPT = /\bkeep\b[^\n]{0,60}\b(?:unchanged|intact|untouched|as (?:it is|they are|is))\b/i;
-var HELD = /\bwait for (?:my|a|the) (?:yes|go-ahead|approval|ok|okay|confirmation)\b/i;
 var BARRED = /\b(?:don['’]?t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete|commit|push|publish)\b|\b(?:start|use|add|open) no (?:more |new )?(?!one\b)\w+/i;
 var LEFT = /\bleave\b[^\n]{0,60}\b(?:alone|unchanged|untouched|as (?:it is|they are|is))\b/i;
 var SHUT = /\b(?:don['’]?t|do not|never) (?:open|read)\b/i;
@@ -36489,23 +36488,28 @@ var GOING = /\bkeep (?:going|working|at it|it up|on\b|me (?:posted|updated))|\bj
 var parts = (said) => said.split(/(?<=[.!?])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
 var limitsIn = (typed, answer, isAll) => {
   const isOwn = OWN.test(typed.replace(GOING, " "));
-  const limits = [...isOwn ? [] : [SHUT], ...isAll ? [...SMALL.test(typed) ? [] : [SIZED], ...OWN_STOP.test(typed) ? [] : [HELD], ...isOwn ? [] : [LEFT, KEPT]] : []].filter((limit) => !limit.test(typed));
+  const limits = [...isOwn ? [] : [SHUT], ...isAll ? [...SMALL.test(typed) ? [] : [SIZED], ...isOwn ? [] : [LEFT, KEPT]] : []].filter((limit) => !limit.test(typed));
   const isBarred = isAll && !isOwn && !BARRED.test(typed);
-  return parts(answer).filter((said) => limits.some((limit) => limit.test(said)) || isBarred && !IDLE.test(said) && BARRED.test(said)).slice(0, 2).map((said) => `"${clip(said, 120)}"`);
+  return parts(answer).filter((said) => limits.some((limit) => limit.test(said)) || isBarred && !IDLE.test(said) && BARRED.test(said));
 };
+var quoted = (said) => said.map((one) => `"${clip(one, 120)}"`);
 var STOPS = [
   /(?<!\b(?:don['’]?t|do not|never|without|not|than) )\b(?:ask(?:ing)?|check with|confirm with|come back to) (?:me|the person)\b/i,
   /\bstop (?:there|here)\b|\band stop(?=[.,;]|$)|\bstop and (?:ask|tell|say|report|check|wait|let|show|explain|propose)\b/i,
-  /\bwait for (?:my|a|the) (?:answer|reply|response|decision|choice)\b/i,
+  /\bwait for (?:my|a|the) (?:answer|reply|response|decision|choice|yes|go-ahead|approval|ok|okay|(?<=my )confirmation|confirmation(?! (?:email|link|page|code|number|dialog|button)))\b/i,
   /\b(?:tell|show) me\b[^\n]{0,80}\bbefore (?:going (?:further|on|ahead)|writing (?:any )?code|changing anything|you (?:go|continue|start|begin|change|write|build))\b/i
 ];
+var WAITS = /\b(?:until|till|unless|before|once|after|without)\b[^\n]{0,80}\b(?:i|me|my|we|us|our|ask(?:ing|ed)?|approv\w*|agree\w*|says?|clear(?:s|ed)|sign\w*[- ]off|permission|go-ahead|confirm(?:s|ed|ation)?(?! (?:email|link|page|code|number|dialog|button)))\b/i;
+var NOT = /\b(?:don['’]?t|do not|never)\b/i;
+var isGate = (said) => WAITS.test(said) && [NOT, LEFT, KEPT].some((limit) => limit.test(said));
+var isStop = (said) => STOPS.some((stop) => stop.test(said));
 var NO_GUESS = /\bif\b[^\n]*\b(?:say so|tell me)\b[^\n]*\b(?:rather than|instead of|without|do not|don['’]?t) guess/i;
-var OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b|\bapprov(?:e[ds]?|al)\b|\b(?:my|our) (?:permission|go-ahead|sign-?off|consent)\b|\b(?:get|need|without|until|wait for) (?:my|our) (?:ok(?:ay)?|yes|confirmation)\b(?! (?:email|link|page|code|number))|\b(?:permission|sign-?off) (?:first|before)\b|\b(?:until|unless|once|after) (?:i|we)(?: have|['’]ve)? (?:(?:say|said|confirm(?:ed)?|agreed?|ok(?:ay)?(?:ed)?|sign(?:ed)? off)\b|(?:review(?:ed)?|check(?:ed)?)(?=\s*(?:[.,;!?)]|$|(?:it|this|that|them|the)\b)))/i;
-var stopsIn = (typed, answer, kind) => OWN_STOP.test(typed) ? [] : parts(answer).filter((said) => !typed.includes(said) && (STOPS.some((stop) => stop.test(said)) || kind !== "question" && NO_GUESS.test(said)));
-var withoutStops = (typed, answer, kind) => stopsIn(typed, answer, kind).reduce((text, said) => {
-  const at = text.indexOf(said);
-  return text.slice(0, at) + text.slice(at + said.length).replace(/^[ \t]+/, "");
-}, answer).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+var OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b|\bapprov(?:e[drs]?|ers|als?|ing)\b|\b(?:my|our) (?:permission|go-ahead|sign-?off|consent)\b|\b(?:get|need|without|until|wait for) (?:my|our) (?:ok(?:ay)?|yes|confirmation)\b(?! (?:email|link|page|code|number))|\b(?:permission|sign-?off) (?:first|before)\b|\b(?:until|unless|once|after) (?:i|we)(?: have|['’]ve)? (?:(?:say|said|confirm(?:ed)?|agreed?|ok(?:ay)?(?:ed)?|sign(?:ed)? off)\b|(?:review(?:ed)?|check(?:ed)?)(?=\s*(?:[.,;!?)]|$|(?:it|this|that|them|the)\b)))/i;
+var stopsIn = (typed, answer, kind) => {
+  if (OWN_STOP.test(typed)) return [];
+  const isHeld = OWN.test(typed.replace(GOING, " ")) && /\b(?:until|till) (?:i|we)\b|\bhold off\b/i.test(typed);
+  return parts(answer).filter((said) => !typed.includes(said) && (isStop(said) || !isHeld && isGate(said) || kind !== "question" && NO_GUESS.test(said)));
+};
 var NAMED = /\b(?:in|on|for|from) ([a-z][\w-]{2,})(?=\s*(?:[.,;:!?)]|$)|\s+(?:so|and|or|too|but|when|then|as)\b)/gi;
 var NOT_NAMES = /^(?:before|earlier|above|below|yesterday|last|first|next|once|long|again|start|now|here|there|that|this|these|those|them|him|her|you|all|both|each|everyone|everything|someone|something|it|me|us|one|free|fun|good|sure|later|today|tomorrow|example|instance|general|particular|place|case|mind|time|order|line|scratch|work|real)$/i;
 var DOUBTED = /\b(?:wrote|typed|said|mean|meant|means|assum\w+)\b/i;
@@ -36655,9 +36659,12 @@ var CRITERIA = [
   { id: "added", does: "flag", about: "It names a command, a file path or a link that is not in your prompt or anything the AI was shown.", says: (found2) => `Not in your prompt or anything the AI was shown: ${found2.join(", ")}.`, finds: (r) => hard(r.answer).filter(notIn(r.shown)).slice(0, 4) },
   { id: "lost", does: "flag", about: "It dropped a command, a file path or a link that you typed.", says: (found2) => `Left out: ${found2.join(", ")}.`, finds: (r) => hard(r.typed).filter(notIn(r.answer)).slice(0, 4) },
   // A question is told to say that nothing is to be changed, and the "ask" style to wait for answers: those limits are asked for.
-  { id: "limit", does: "flag", about: 'It sets a limit on what Claude may do that you did not type ("the smallest fix", "do not touch", "wait for my yes").', says: (found2) => `A limit you did not type: ${found2.join(" and ")}`, finds: (r) => limitsIn(r.typed, r.answer, r.kind !== "question" && r.style !== "ask") },
+  { id: "limit", does: "flag", about: 'It sets a limit on what Claude may do that you did not type ("the smallest fix", "do not touch").', says: (found2) => `A limit you did not type: ${found2.join(" and ")}`, finds: (r) => {
+    const said = new Set(r.style === "ask" ? [] : stopsIn(r.typed, r.answer, r.kind));
+    return quoted(limitsIn(r.typed, r.answer, r.kind !== "question" && r.style !== "ask").filter((one) => !said.has(one)).slice(0, 2));
+  } },
   // The "ask" style is the person's own choice to be asked first.
-  { id: "ask", does: "flag", about: "It tells Claude to stop, wait or ask you something, and you did not ask for that.", says: (found2) => `A stop or a question you did not ask for: ${found2.join(" and ")}`, finds: (r) => r.style === "ask" ? [] : stopsIn(r.typed, r.answer, r.kind).map((said) => `"${clip(said, 120)}"`) },
+  { id: "ask", does: "flag", about: "It tells Claude to stop, wait or ask you something, and you did not ask for that.", says: (found2) => `It says to stop, wait or ask: ${found2.join(" and ")} Take that out if you did not ask for it.`, finds: (r) => r.style === "ask" ? [] : quoted(stopsIn(r.typed, r.answer, r.kind)) },
   { id: "renamed", does: "flag", about: 'It dropped or doubted your own word for a command, a page or a place ("show it in list").', says: (found2) => `Your own word is gone or doubted: ${found2.join(", ")}.`, finds: (r) => renamedIn(r.typed, r.answer) },
   // How many tests there are is copied from an earlier message more often than any other number, and is old by then.
   {
@@ -37652,7 +37659,7 @@ function sweepReplies() {
 }
 
 // src/server.ts
-var PANEL = `ui://ape-pi/panel-${"0.3.3"}`;
+var PANEL = `ui://ape-pi/panel-${"0.3.4"}`;
 var jobs = /* @__PURE__ */ new Map();
 var offered = /* @__PURE__ */ new Map();
 var newId = () => randomBytes2(12).toString("hex");
@@ -37679,16 +37686,12 @@ function read(reply, typed, { target, style, narrow, skills }, by) {
   if (holdsKey(reply)) throw new Error("The rewrite looks like it contains a private key. Remove it and try again.");
   const { kind: guessed, goal, answer } = head(said);
   const kind = narrow ? "follow-up" : guessed;
-  const seen = (text) => judge({ typed, shown: typed, answer: text, kind, style });
   const who = PROVIDERS[by];
-  const refused = seen(answer).find((f) => f.does === "refuse");
+  const found2 = judge({ typed, shown: typed, answer, kind, style });
+  const refused = found2.find((f) => f.does === "refuse");
   if (refused) throw new Error(`${who} ${named(refused.says, target)}`);
-  const kept = style === "ask" ? answer : withoutStops(typed, answer, kind).trim();
-  const final = seen(kept);
-  const invalid = final.find((f) => f.does === "refuse");
-  if (invalid) throw new Error(`${who} ${named(invalid.says, target)}`);
-  const doubt = final.filter((f) => f.does === "flag" && !(by === "chat" && f.id === "added")).map((f) => f.says).join(" ");
-  return { kind, goal, answer: kept, doubt: clean(named(doubt, target)), words };
+  const doubt = found2.filter((f) => f.does === "flag" && !(by === "chat" && f.id === "added")).map((f) => f.says).join(" ");
+  return { kind, goal, answer, doubt: clean(named(doubt, target)), words };
 }
 function expireJobs() {
   for (const [id, job] of jobs) if (Date.now() >= job.expires + 3e4) look(id);
@@ -37749,7 +37752,7 @@ async function state() {
 async function createServer() {
   const [html, ...svgs] = await Promise.all(["panel.html", "../assets/logo-light.svg", "../assets/logo-dark.svg"].map((f) => readFile(new URL(f, import.meta.url), "utf8")));
   const icons = svgs.map((svg, i) => ({ src: `data:image/svg+xml,${encodeURIComponent(svg)}`, mimeType: "image/svg+xml", sizes: ["any"], theme: i ? "dark" : "light" }));
-  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.3", icons });
+  const server = new McpServer({ name: "ape-pi", title: "Ape-PI", version: "0.3.4", icons });
   server.registerResource("panel", PANEL, { title: "Ape-PI", mimeType: "text/html;profile=mcp-app" }, (uri) => ({
     contents: [{
       uri: uri.href,

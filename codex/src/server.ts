@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod/v4'
-import { holdsKey, judge, withoutStops } from '@hooks/criteria'
+import { holdsKey, judge } from '@hooks/criteria'
 import { clean, head } from '@hooks/instructions'
 import { publicQuery } from './discovery'
 import { available, askApi } from './api'
@@ -54,19 +54,14 @@ export function read(reply: string, typed: string, { target, style, narrow, skil
   if (holdsKey(reply)) throw new Error('The rewrite looks like it contains a private key. Remove it and try again.')
   const { kind: guessed, goal, answer } = head(said)
   const kind = narrow ? 'follow-up' : guessed
-  const seen = (text: string) => judge({ typed, shown: typed, answer: text, kind, style })
   const who = PROVIDERS[by]
-  const refused = seen(answer).find(f => f.does === 'refuse')
+  const found = judge({ typed, shown: typed, answer, kind, style })
+  const refused = found.find(f => f.does === 'refuse')
   if (refused) throw new Error(`${who} ${named(refused.says, target)}`)
-  // Codex is not asked to mend: it takes too long to start. A stop nobody asked for is cut by plain code.
-  const kept = style === 'ask' ? answer : withoutStops(typed, answer, kind).trim()
-  const final = seen(kept)
-  const invalid = final.find(f => f.does === 'refuse')
-  if (invalid) throw new Error(`${who} ${named(invalid.says, target)}`)
   // What the chat added may come from the conversation or the project, which this server does not see.
-  const doubt = final.filter(f => f.does === 'flag' && !(by === 'chat' && f.id === 'added')).map(f => f.says).join(' ')
+  const doubt = found.filter(f => f.does === 'flag' && !(by === 'chat' && f.id === 'added')).map(f => f.says).join(' ')
 
-  return { kind, goal, answer: kept, doubt: clean(named(doubt, target)), words }
+  return { kind, goal, answer, doubt: clean(named(doubt, target)), words }
 }
 
 function expireJobs() {

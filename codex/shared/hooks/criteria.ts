@@ -87,7 +87,6 @@ const holds = ({ all, at }: Seen, t: string): boolean | undefined => {
 // Each is looked for in one sentence at a time, so a file name with a dot in it ("keep package.json unchanged") does not end the search.
 const SIZED = /\b(?:smallest|minimal|minimum|narrowest)(?: possible)? (?:change|fix|edit|diff|patch)(?:e?s)?\b(?! version)|\bfix(?:es)? (?:(?:it|this|that) )?(?:in )?the smallest (?:thing|way)\b|\bkeep (?:the|each|every) (?:change|fix|edit)(?:e?s)? (?:(?:to|inside|within)\b|in `?[\w/-]*\w\.\w)/i
 const KEPT = /\bkeep\b[^\n]{0,60}\b(?:unchanged|intact|untouched|as (?:it is|they are|is))\b/i
-const HELD = /\bwait for (?:my|a|the) (?:yes|go-ahead|approval|ok|okay|confirmation)\b/i
 // "commit", "push" and "publish" are here for the rules a person set earlier in the chat: Claude has the chat, and a rewrite that repeats one sets it again for this prompt.
 const BARRED = /\b(?:don['’]?t|do not|never) (?:change|touch|edit|alter|modify|rewrite|refactor|rename|remove|delete|commit|push|publish)\b|\b(?:start|use|add|open) no (?:more |new )?(?!one\b)\w+/i
 const LEFT = /\bleave\b[^\n]{0,60}\b(?:alone|unchanged|untouched|as (?:it is|they are|is))\b/i
@@ -107,35 +106,42 @@ const IDLE = /^[\s\d.)-]*(?:if|when)\b(?:[^.\n]|\.(?=\w)){0,80}?\b(?:nothing|rig
 const GOING = /\bkeep (?:going|working|at it|it up|on\b|me (?:posted|updated))|\bjust (?:do (?:it|that|this)|go\b|checking|wondering|asking|curious)/gi
 export const parts = (said: string) => said.split(/(?<=[.!?])\s+|\n+/).map(part => part.trim()).filter(Boolean)
 // What the typed prompt allows is worked out once, not again for every sentence of the rewrite.
-const limitsIn = (typed: string, answer: string, isAll: boolean) => {
+const limitsIn = (typed: string, answer: string, isAll: boolean): string[] => {
   const isOwn = OWN.test(typed.replace(GOING, ' '))
-  const limits = [...(isOwn ? [] : [SHUT]), ...(isAll ? [...(SMALL.test(typed) ? [] : [SIZED]), ...(OWN_STOP.test(typed) ? [] : [HELD]), ...(isOwn ? [] : [LEFT, KEPT])] : [])].filter(limit => !limit.test(typed))
+  const limits = [...(isOwn ? [] : [SHUT]), ...(isAll ? [...(SMALL.test(typed) ? [] : [SIZED]), ...(isOwn ? [] : [LEFT, KEPT])] : [])].filter(limit => !limit.test(typed))
   const isBarred = isAll && !isOwn && !BARRED.test(typed)
 
   return parts(answer)
     .filter(said => limits.some(limit => limit.test(said)) || (isBarred && !IDLE.test(said) && BARRED.test(said)))
-    .slice(0, 2)
-    .map(said => `"${clip(said, 120)}"`)
 }
+const quoted = (said: string[]) => said.map(one => `"${clip(one, 120)}"`)
 // A stop or a question the person did not ask for. Told "if it is unclear, stop and ask me", Claude stops and builds nothing, also after the person said to go on.
-// Claude still asks when it has to: what is taken out is being told to.
+// It is said and never taken out: people ask to approve a step in more ways than a list can hold, and a dropped approval is not seen. Rewrites made with today's instructions held an unasked stop at most 3 times in 643.
 const STOPS = [
   /(?<!\b(?:don['’]?t|do not|never|without|not|than) )\b(?:ask(?:ing)?|check with|confirm with|come back to) (?:me|the person)\b/i,
   /\bstop (?:there|here)\b|\band stop(?=[.,;]|$)|\bstop and (?:ask|tell|say|report|check|wait|let|show|explain|propose)\b/i,
-  /\bwait for (?:my|a|the) (?:answer|reply|response|decision|choice)\b/i,
+  /\bwait for (?:my|a|the) (?:answer|reply|response|decision|choice|yes|go-ahead|approval|ok|okay|(?<=my )confirmation|confirmation(?! (?:email|link|page|code|number|dialog|button)))\b/i,
   /\b(?:tell|show) me\b[^\n]{0,80}\bbefore (?:going (?:further|on|ahead)|writing (?:any )?code|changing anything|you (?:go|continue|start|begin|change|write|build))\b/i,
 ]
+// "Do not delete anything until I say so" reads as a limit and is an approval step.
+const WAITS = /\b(?:until|till|unless|before|once|after|without)\b[^\n]{0,80}\b(?:i|me|my|we|us|our|ask(?:ing|ed)?|approv\w*|agree\w*|says?|clear(?:s|ed)|sign\w*[- ]off|permission|go-ahead|confirm(?:s|ed|ation)?(?! (?:email|link|page|code|number|dialog|button)))\b/i
+const NOT = /\b(?:don['’]?t|do not|never)\b/i
+const isGate = (said: string) => WAITS.test(said) && [NOT, LEFT, KEPT].some(limit => limit.test(said))
+const isStop = (said: string) => STOPS.some(stop => stop.test(said))
+// Looked for in the whole rewrite: "Do not delete anything. Not until I say so." is two sentences.
+const APPROVAL = /\b(?:approv\w*|pending|consent|permission|go-ahead|sign\w*[- ]off|(?:until|till|unless|before|once|after|if|when)\s+(?:i|we)\b)/i
+/** A rewrite with a stop in it, or a limit with any condition to it, is not mended: whoever wanted it, no other AI may take it out or move the work in front of it. */
+export const holdsStop = (answer: string) => APPROVAL.test(answer) || parts(answer).some(said => isStop(said) || NO_GUESS.test(said) || (/\b(?:until|till|unless|before|once|after|without)\b/i.test(said) && [NOT, LEFT, KEPT].some(limit => limit.test(said))))
 // "If it is not stored, say so rather than guess" ends a job unbuilt. In an answer to a question it is honesty, so a question may have it.
 const NO_GUESS = /\bif\b[^\n]*\b(?:say so|tell me)\b[^\n]*\b(?:rather than|instead of|without|do not|don['’]?t) guess/i
-// The person asked to be asked, or set the condition for stopping. In doubt it counts as asked: a stop too many is seen, a dropped approval is not.
-const OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b|\bapprov(?:e[ds]?|al)\b|\b(?:my|our) (?:permission|go-ahead|sign-?off|consent)\b|\b(?:get|need|without|until|wait for) (?:my|our) (?:ok(?:ay)?|yes|confirmation)\b(?! (?:email|link|page|code|number))|\b(?:permission|sign-?off) (?:first|before)\b|\b(?:until|unless|once|after) (?:i|we)(?: have|['’]ve)? (?:(?:say|said|confirm(?:ed)?|agreed?|ok(?:ay)?(?:ed)?|sign(?:ed)? off)\b|(?:review(?:ed)?|check(?:ed)?)(?=\s*(?:[.,;!?)]|$|(?:it|this|that|them|the)\b)))/i
-const stopsIn = (typed: string, answer: string, kind: string) => (OWN_STOP.test(typed) ? [] : parts(answer).filter(said => !typed.includes(said) && (STOPS.some(stop => stop.test(said)) || (kind !== 'question' && NO_GUESS.test(said)))))
-/** The rewrite without its unasked stops and questions, for when the mend did not take them out. The sentence goes whole. */
-export const withoutStops = (typed: string, answer: string, kind: string) => stopsIn(typed, answer, kind).reduce((text, said) => {
-  const at = text.indexOf(said)
+// The person asked to be asked, or set the condition for stopping: then the check says nothing. So does a limit of theirs that waits ("hold off until I say").
+const OWN_STOP = /\bask(?:ing)? (?:me|us|first|before|if)\b|\bquestions? (?:first|before)\b|\b(?:check|confirm) (?:with (?:me|us)|first)\b|\bby me\b|\bwait for\b|\bstop (?:and|if|when|there|before|once)\b|\b(?:tell|show) me\b[^\n]{0,60}\b(?:first|before)\b|\blet me (?:choose|pick|decide|approve)\b|\bbefore you\b|\bonly if\b|\bif (?:you|u) (?:can['’]?t|cannot)\b|\bapprov(?:e[drs]?|ers|als?|ing)\b|\b(?:my|our) (?:permission|go-ahead|sign-?off|consent)\b|\b(?:get|need|without|until|wait for) (?:my|our) (?:ok(?:ay)?|yes|confirmation)\b(?! (?:email|link|page|code|number))|\b(?:permission|sign-?off) (?:first|before)\b|\b(?:until|unless|once|after) (?:i|we)(?: have|['’]ve)? (?:(?:say|said|confirm(?:ed)?|agreed?|ok(?:ay)?(?:ed)?|sign(?:ed)? off)\b|(?:review(?:ed)?|check(?:ed)?)(?=\s*(?:[.,;!?)]|$|(?:it|this|that|them|the)\b)))/i
+const stopsIn = (typed: string, answer: string, kind: string) => {
+  if (OWN_STOP.test(typed)) return []
+  const isHeld = OWN.test(typed.replace(GOING, ' ')) && /\b(?:until|till) (?:i|we)\b|\bhold off\b/i.test(typed)
 
-  return text.slice(0, at) + text.slice(at + said.length).replace(/^[ \t]+/, '')
-}, answer).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+  return parts(answer).filter(said => !typed.includes(said) && (isStop(said) || (!isHeld && isGate(said)) || (kind !== 'question' && NO_GUESS.test(said))))
+}
 // A bare word after "in", "on", "for" or "from", with nothing after it that it could belong to, is what the person calls a command, a page or a place ("show it in list", "same for shopping").
 const NAMED = /\b(?:in|on|for|from) ([a-z][\w-]{2,})(?=\s*(?:[.,;:!?)]|$)|\s+(?:so|and|or|too|but|when|then|as)\b)/gi
 const NOT_NAMES = /^(?:before|earlier|above|below|yesterday|last|first|next|once|long|again|start|now|here|there|that|this|these|those|them|him|her|you|all|both|each|everyone|everything|someone|something|it|me|us|one|free|fun|good|sure|later|today|tomorrow|example|instance|general|particular|place|case|mind|time|order|line|scratch|work|real)$/i
@@ -343,9 +349,13 @@ export const CRITERIA: readonly Criterion[] = [
   { id: 'added', does: 'flag', about: 'It names a command, a file path or a link that is not in your prompt or anything the AI was shown.', says: found => `Not in your prompt or anything the AI was shown: ${found.join(', ')}.`, finds: r => hard(r.answer).filter(notIn(r.shown)).slice(0, 4) },
   { id: 'lost', does: 'flag', about: 'It dropped a command, a file path or a link that you typed.', says: found => `Left out: ${found.join(', ')}.`, finds: r => hard(r.typed).filter(notIn(r.answer)).slice(0, 4) },
   // A question is told to say that nothing is to be changed, and the "ask" style to wait for answers: those limits are asked for.
-  { id: 'limit', does: 'flag', about: 'It sets a limit on what Claude may do that you did not type ("the smallest fix", "do not touch", "wait for my yes").', says: found => `A limit you did not type: ${found.join(' and ')}`, finds: r => limitsIn(r.typed, r.answer, r.kind !== 'question' && r.style !== 'ask') },
+  { id: 'limit', does: 'flag', about: 'It sets a limit on what Claude may do that you did not type ("the smallest fix", "do not touch").', says: found => `A limit you did not type: ${found.join(' and ')}`, finds: r => {
+    const said = new Set(r.style === 'ask' ? [] : stopsIn(r.typed, r.answer, r.kind))
+
+    return quoted(limitsIn(r.typed, r.answer, r.kind !== 'question' && r.style !== 'ask').filter(one => !said.has(one)).slice(0, 2))
+  } },
   // The "ask" style is the person's own choice to be asked first.
-  { id: 'ask', does: 'flag', about: 'It tells Claude to stop, wait or ask you something, and you did not ask for that.', says: found => `A stop or a question you did not ask for: ${found.join(' and ')}`, finds: r => (r.style === 'ask' ? [] : stopsIn(r.typed, r.answer, r.kind).map(said => `"${clip(said, 120)}"`)) },
+  { id: 'ask', does: 'flag', about: 'It tells Claude to stop, wait or ask you something, and you did not ask for that.', says: found => `It says to stop, wait or ask: ${found.join(' and ')} Take that out if you did not ask for it.`, finds: r => (r.style === 'ask' ? [] : quoted(stopsIn(r.typed, r.answer, r.kind))) },
   { id: 'renamed', does: 'flag', about: 'It dropped or doubted your own word for a command, a page or a place ("show it in list").', says: found => `Your own word is gone or doubted: ${found.join(', ')}.`, finds: r => renamedIn(r.typed, r.answer) },
   // How many tests there are is copied from an earlier message more often than any other number, and is old by then.
   {
